@@ -18,13 +18,50 @@ export const QUALITY = {
   light: { voiceCap: 64, interpolationType: 0, effectsEnabled: false },   // for slow phones
 };
 
-/** Picks a preset from the device: core count and memory. */
+/**
+ * Times a small piece of synth-like work (interpolated sample mixing), in milliseconds.
+ * Core counts say little: cheap phones often have 8 slow cores.
+ */
+let benchMs = null;
+export function cpuBench() {
+  if (benchMs != null) return benchMs;
+  const src = new Float32Array(4096), out = new Float32Array(128);
+  for (let i = 0; i < src.length; i++) src[i] = Math.sin(i * 0.05);
+  const run = () => {
+    const t0 = performance.now();
+    for (let v = 0; v < 3000; v++) { // 3000 voice-blocks of 128 samples
+      let pos = v % 1000;
+      const inc = 1 + (v % 7) * 0.13;
+      for (let k = 0; k < 128; k++) {
+        const i = pos | 0, f = pos - i;
+        out[k] += (src[i] + (src[i + 1] - src[i]) * f) * 0.3;
+        pos += inc;
+      }
+    }
+    return performance.now() - t0;
+  };
+  run(); // warm up the JIT
+  benchMs = Math.min(run(), run(), run());
+  return benchMs;
+}
+
+const BALANCED_ABOVE = 2.5, LIGHT_ABOVE = 6; // ms; set from measurements
+
+const LEVELS = ["best", "balanced", "light"];
+// Steps down learned on this device when the sound kept dropping (see Engine._watchDrops).
+const autoStep = () => Number(localStorage.getItem("wk-auto-step")) || 0;
+
+/** Picks a preset from how fast this device really is, lowered by what playback taught us. */
 export function autoQuality() {
-  const cores = navigator.hardwareConcurrency || 4;
+  const ms = cpuBench();
   const mem = navigator.deviceMemory || 4;
-  if (cores <= 4 || mem <= 2) return "light";
-  if (cores <= 6 || mem <= 4) return "balanced";
-  return "best";
+  const base = mem <= 2 || ms > LIGHT_ABOVE ? "light" : ms > BALANCED_ABOVE ? "balanced" : "best";
+  const pick = LEVELS[Math.min(2, LEVELS.indexOf(base) + autoStep())];
+  if (!autoQuality.logged) {
+    autoQuality.logged = true;
+    console.info(`[quality] playbackStats ${typeof AudioContext !== "undefined" && "playbackStats" in AudioContext.prototype}, bench ${ms.toFixed(2)} ms, memory ${mem} GB -> ${pick}`);
+  }
+  return pick;
 }
 
 /** Every instrument a song uses and the keys it plays on it: [{ ch, bank, prog, keys }]. */
@@ -248,10 +285,40 @@ export class Engine {
     this._applyQuality();
   }
 
-  /** "auto", "best", "balanced" or "light". */
+  /** "auto", "best", "balanced" or "light". Choosing Auto again forgets what it learned. */
   setQuality(q) {
+    if (q === "auto" && this.quality && this.quality !== "auto") localStorage.removeItem("wk-auto-step");
     this.quality = q;
     this._applyQuality();
+  }
+
+  /**
+   * Auto quality, second half: where the browser reports audio drops (AudioContext.playbackStats),
+   * watch them while a song plays. If the sound keeps dropping, step down one level and remember it.
+   */
+  _watchDrops() {
+    clearInterval(this._dropTimer);
+    const stats = this.ctx?.playbackStats;
+    if (!stats || typeof stats.underrunEvents !== "number") return;
+    const startedAt = performance.now();
+    let last = stats.underrunEvents;
+    const recent = []; // [time, drops]
+    this._dropTimer = setInterval(() => {
+      if (this.mode !== "midi") return clearInterval(this._dropTimer);
+      const now = performance.now(), n = this.ctx.playbackStats.underrunEvents;
+      const d = n - last;
+      last = n;
+      if (this.midi.paused || now - startedAt < 3000) return; // the silent warm-up may drop, harmlessly
+      recent.push([now, d]);
+      while (recent.length && now - recent[0][0] > 10000) recent.shift();
+      const drops = recent.reduce((s, r) => s + r[1], 0);
+      if (drops < 5 || (this.quality && this.quality !== "auto") || this.qualityUsed === "light") return;
+      localStorage.setItem("wk-auto-step", String(autoStep() + 1));
+      recent.length = 0;
+      this._applyQuality();
+      console.info(`[quality] ${drops} drops in 10 s, lowered to ${this.qualityUsed}`);
+      this.onQualityDrop?.(this.qualityUsed);
+    }, 2000);
   }
 
   _applyQuality() {
@@ -288,6 +355,7 @@ export class Engine {
     await this.midi.play(buffer, fileName, this.tempo);
     this._applyQuality(); // the warm-up resets the synth
     this.applyKey();
+    this._watchDrops();
   }
 
   async playMedia(url) {

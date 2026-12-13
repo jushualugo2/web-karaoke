@@ -911,6 +911,11 @@ async function startSong(song) {
   }
 }
 
+engine.onQualityDrop = (name) => {
+  toast(`The sound was choppy, so sound quality is now ${name[0].toUpperCase() + name.slice(1)}.`);
+  applySettings(); // refresh "now: …" in Settings
+  publishState();
+};
 engine.onEnded = () => {
   const token = playToken;
   setTimeout(() => token === playToken && playNext(), 1200);
