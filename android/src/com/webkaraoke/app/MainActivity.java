@@ -121,12 +121,16 @@ public class MainActivity extends Activity {
         handleInstallStatus(getIntent());
     }
 
+    private String phoneUrl() {
+        return "http://localhost:" + KaraokeService.server.getPort() + "/phone.html";
+    }
+
     /** Loads the control page as soon as the server is listening. */
     private void waitForServer() {
         if (loaded) return;
         if (KaraokeService.isRunning()) {
             loaded = true;
-            web.loadUrl("http://localhost:" + KaraokeService.server.getPort() + "/phone.html");
+            web.loadUrl(phoneUrl());
         } else if (KaraokeService.error != null) {
             web.loadData("<body style='background:#070a14;color:#fff;font:18px sans-serif;padding:24px'>"
                     + "Could not start the server: " + KaraokeService.error + "</body>", "text/html", "utf-8");
@@ -140,9 +144,25 @@ public class MainActivity extends Activity {
         }
     }
 
+    private long stoppedAt;
+
+    @Override
+    protected void onStop() {
+        super.onStop();
+        stoppedAt = System.currentTimeMillis();
+    }
+
     @Override
     protected void onResume() {
         super.onResume();
+        // Away for more than 30 s locks the app (short trips to a file picker or settings don't).
+        if (stoppedAt > 0 && System.currentTimeMillis() - stoppedAt > 30000) PinLock.locked = true;
+        stoppedAt = 0;
+        if (loaded && PinLock.isLocked(this)) {
+            String url = web.getUrl();
+            if (url == null || !url.contains("/phone.html")) web.loadUrl(phoneUrl());
+            else web.evaluateJavascript("window.onLock && onLock()", null);
+        }
         autoSetup();
         if (loaded) web.evaluateJavascript("window.onAndroidResume && onAndroidResume()", null);
     }
@@ -156,6 +176,11 @@ public class MainActivity extends Activity {
 
     @Override
     public boolean onKeyDown(int keyCode, KeyEvent event) {
+        // Locked: Back must not step back into the pages behind the lock screen.
+        if (keyCode == KeyEvent.KEYCODE_BACK && PinLock.isLocked(this)) {
+            moveTaskToBack(true);
+            return true;
+        }
         if (keyCode == KeyEvent.KEYCODE_BACK && web.canGoBack()) {
             setFullscreen(false);
             web.goBack();
@@ -404,6 +429,32 @@ public class MainActivity extends Activity {
             return "ok";
         }
 
+        // ---- PIN lock
+        @JavascriptInterface
+        public boolean hasPin() {
+            return PinLock.hasPin(MainActivity.this);
+        }
+
+        @JavascriptInterface
+        public boolean isLocked() {
+            return PinLock.isLocked(MainActivity.this);
+        }
+
+        @JavascriptInterface
+        public String unlock(String pin) {
+            return PinLock.unlock(MainActivity.this, pin);
+        }
+
+        @JavascriptInterface
+        public String setPin(String current, String next) {
+            return PinLock.setPin(MainActivity.this, current, next);
+        }
+
+        @JavascriptInterface
+        public String removePin(String current) {
+            return PinLock.removePin(MainActivity.this, current);
+        }
+
         @JavascriptInterface
         public void checkUpdate() {
             Updater.check(appVersion());
@@ -455,6 +506,11 @@ public class MainActivity extends Activity {
             return MainActivity.this.createFolders();
         }
 
+
+        @JavascriptInterface
+        public void lockNow() {
+            PinLock.locked = true;
+        }
 
         @JavascriptInterface
         public void setFullscreen(final boolean on) {

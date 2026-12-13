@@ -26,6 +26,10 @@ To use a phone as a remote, connect it to the same Wi-Fi and scan the QR code on
 3. Tap **Import zip** and pick your `WebKaraoke.zip` (see below). It adds the **WebKaraoke** folder to internal storage, with your songs and soundfonts.
 4. The app shows an address and QR code. Open the address on the TV browser, or tap **Karaoke screen on this device**.
 
+**PIN lock:** tap **Set PIN** (bottom of the app) to make the app ask for a PIN when it opens, and after 30 seconds in the background. It doesn't affect TV screens or remotes. A forgotten PIN can only be cleared by clearing the app's data in Android settings (Settings → Apps → Web Karaoke → Storage).
+
+**Updates:** the app checks GitHub for new releases and shows an **Update** banner. Allow "Install unknown apps" for Web Karaoke the first time.
+
 The server keeps running in the background while its notification shows. Stop it from the notification or the app.
 On an Android TV box the app shows up on the TV home screen and can be the screen itself.
 
