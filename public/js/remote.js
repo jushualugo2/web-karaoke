@@ -62,6 +62,7 @@ function renderState() {
   const n = state.now;
   $("#now").innerHTML = n ? `<b>${pad(n.number)}</b> ${esc(n.title)}${n.artist ? ` <span>· ${esc(n.artist)}</span>` : ""}` : "Nothing playing";
   $("#btnPause").textContent = n && !state.paused ? "⏸" : "▶";
+  $("#rowPause").textContent = n && !state.paused ? "⏸ Pause" : "▶ Play";
   $("#outKey").textContent = `${state.key > 0 ? "+" : ""}${state.key ?? 0}`;
   const mel = state.melody !== false;
   $("#btnMelody").textContent = `♪ Melody: ${mel ? "On" : "Off"}`;

@@ -967,6 +967,7 @@ const actions = {
     if (!now) return queue.length ? playNext() : toast("Nothing is playing.");
     engine.togglePause();
     toast(engine.paused ? "Paused" : "Playing");
+    updateHud();
     publishState();
   },
   skip() {
