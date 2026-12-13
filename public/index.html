@@ -75,6 +75,8 @@
     <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2.5v3M12 18.5v3M21.5 12h-3M5.5 12h-3M18.7 5.3l-2.1 2.1M7.4 16.6l-2.1 2.1M18.7 18.7l-2.1-2.1M7.4 7.4 5.3 5.3"/></symbol>
     <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5.5v13l10.5-6.5z" fill="currentColor"/></symbol>
     <symbol id="i-pause" viewBox="0 0 24 24"><path d="M8 5.5v13M16 5.5v13" style="stroke-width:3.2"/></symbol>
+    <symbol id="i-melody" viewBox="0 0 24 24"><path d="M9 18V5l11-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/></symbol>
+    <symbol id="i-melody-off" viewBox="0 0 24 24"><path d="M9 18V5l11-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/><path d="M3 3l18 18" stroke-width="2.2"/></symbol>
     <symbol id="i-next" viewBox="0 0 24 24"><path d="M5 6v12l9-6z" fill="currentColor"/><path d="M18 6v12"/></symbol>
     <symbol id="i-restart" viewBox="0 0 24 24"><path d="M4.5 12a7.5 7.5 0 1 0 2.2-5.3"/><path d="M4.5 3.5v4h4"/></symbol>
     <symbol id="i-full" viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></symbol>
@@ -93,6 +95,7 @@
     <button data-act="restart" title="Restart song"><svg class="ic" aria-hidden="true"><use href="#i-restart"/></svg></button>
     <button data-act="pause" id="pauseBtn" class="play" title="Play / pause (Space)"><svg class="ic" aria-hidden="true"><use id="pauseIcon" href="#i-play"/></svg></button>
     <button data-act="skip" title="Stop / next song (N)"><svg class="ic" aria-hidden="true"><use href="#i-next"/></svg></button>
+    <button data-act="melody" id="melodyBtn" title="Melody guide on / off (G)" aria-pressed="true"><svg class="ic" aria-hidden="true"><use id="melodyIcon" href="#i-melody"/></svg></button>
   </div>
   <div class="dock-group steps">
     <div class="step" role="group" aria-label="Key">

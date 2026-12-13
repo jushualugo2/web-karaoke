@@ -25,6 +25,7 @@ const DEFAULTS = {
   cameraId: "",
   shade: 0.3,
   fontSize: 6,
+  melody: true, // play the sung melody as a guide
   font: "party",
   position: "bottom",
   colorBase: "#ffffff",
@@ -67,6 +68,7 @@ saveSettings(); // keep one-time setting changes above
 
 // ================================================================ state
 const engine = new Engine($("#songVideo"));
+engine.melody = settings.melody;
 const bg = new Background();
 const lyricsView = new LyricsView($("#lyrics"), $("#countdown"));
 let lib = null; // scan result
@@ -975,6 +977,7 @@ const actions = {
   restart() {
     if (now) engine.seek(0);
   },
+  melody: () => setMelody(!settings.melody),
   keyDown: () => setKey(engine.key - 1),
   keyUp: () => setKey(engine.key + 1),
   keyReset: () => setKey(0),
@@ -1005,6 +1008,16 @@ function setKey(k) {
   updateHud();
   publishState();
 }
+function setMelody(on) {
+  settings.melody = !!on;
+  saveSettings();
+  engine.setMelody(settings.melody);
+  if (now && now.song.kind !== "midi") toast(`Melody ${on ? "on" : "off"} (works on MIDI/KAR songs)`);
+  else if (now && !engine.melodyChannels.length) toast(`Melody ${on ? "on" : "off"}. This song has no separate melody part.`);
+  else toast(`Melody ${on ? "on" : "off"}`);
+  updateHud();
+  publishState();
+}
 function setTempo(r) {
   engine.setTempo(r);
   toast(`Tempo ${Math.round(engine.tempo * 100)}%`);
@@ -1032,6 +1045,9 @@ function updateHud() {
   const q = $("#hudQueue");
   q.hidden = !queue.length;
   q.textContent = queue.length ? `Next: ${songLabel(queue[0])}${queue.length > 1 ? `  (+${queue.length - 1})` : ""}` : "";
+  $("#melodyIcon").setAttribute("href", settings.melody ? "#i-melody" : "#i-melody-off");
+  $("#melodyBtn").setAttribute("aria-pressed", String(settings.melody));
+  $("#melodyBtn").classList.toggle("off", !settings.melody);
   $("#keyReadout").textContent = `${engine.key > 0 ? "+" : ""}${engine.key}`;
   $("#tempoReadout").textContent = `${Math.round(engine.tempo * 100)}%`;
   $("#volReadout").textContent = Math.round(engine.volume * 100);
@@ -1208,7 +1224,7 @@ function bindKeys() {
     // Media keys / shortcuts
     const shortcuts = {
       MediaPlayPause: "pause", MediaPlay: "pause", MediaPause: "pause", " ": "pause",
-      MediaTrackNext: "skip", MediaStop: "skip", n: "skip", N: "skip",
+      MediaTrackNext: "skip", MediaStop: "skip", n: "skip", N: "skip", g: "melody", G: "melody",
       "-": "keyDown", "+": "keyUp", "=": "keyUp", "[": "tempoDown", "]": "tempoUp",
       AudioVolumeDown: "volDown", AudioVolumeUp: "volUp", f: "fullscreen", F: "fullscreen", h: "toggleDock", H: "toggleDock",
     };
@@ -1320,6 +1336,7 @@ function publishState() {
         paused: engine.paused,
         queue: queue.map(lite),
         key: engine.key,
+        melody: settings.melody,
         tempo: engine.tempo,
         volume: engine.volume,
         songCount: catalogue.length,
@@ -1367,6 +1384,9 @@ function handleCommand(c) {
       break;
     case "lyrics":
       setLyricSetting(String(c.key), c.value);
+      break;
+    case "melody":
+      setMelody(c.value != null ? !!c.value : !settings.melody);
       break;
     default:
       if (actions[c.type] && ["pause", "skip", "restart"].includes(c.type)) actions[c.type]();

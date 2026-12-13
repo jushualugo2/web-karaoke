@@ -84,6 +84,38 @@ export function usedNotes(midi) {
   return [...out.values()];
 }
 
+/**
+ * The channels that play the sung melody: a karaoke file's melody plays a note on (almost)
+ * every lyric syllable. Returns [] when no channel does. A second channel that doubles the
+ * same notes (some files play the melody on two instruments) is included.
+ */
+export function findMelody(midi) {
+  const lyr = [], txt = [], notes = Array.from({ length: 16 }, () => []);
+  for (const t of midi.tracks) for (const e of t.events) {
+    const sb = e.statusByte;
+    if (sb === 0x05 && e.data.length) lyr.push(e.ticks);
+    else if (sb === 0x01 && e.data.length && e.data[0] !== 0x40) txt.push(e.ticks);
+    else if (sb >= 0x90 && sb < 0xa0 && e.data[1] > 0 && (sb & 15) !== 9) notes[sb & 15].push([e.ticks, e.data[0]]);
+  }
+  const marks = lyr.length > 10 ? lyr : txt;
+  if (marks.length < 10) return [];
+  marks.sort((a, b) => a - b);
+  const tol = midi.timeDivision / 8; // a 32nd note
+  const hits = notes.map((n) => {
+    n.sort((a, b) => a[0] - b[0]);
+    let j = 0;
+    return marks.map((m) => {
+      while (j < n.length && n[j][0] < m - tol) j++;
+      return j < n.length && n[j][0] <= m + tol ? n[j][1] % 12 : -1;
+    });
+  });
+  const score = hits.map((h) => h.filter((p) => p >= 0).length / marks.length);
+  const top = score.indexOf(Math.max(...score));
+  if (score[top] < 0.6) return [];
+  const same = (ch) => hits[ch].filter((p, i) => p >= 0 && p === hits[top][i]).length / marks.length;
+  return score.map((_, ch) => ch).filter((ch) => ch === top || (score[ch] >= 0.9 && same(ch) >= 0.8));
+}
+
 const KEY_SYSEX = (k) => [0x7f, 0x7f, 0x04, 0x04, 0x00, 64 + k, 0xf7]; // GM2 master coarse tuning
 
 class WorkletMidi {
@@ -160,6 +192,7 @@ class WorkletMidi {
   get duration() { return this.seq.duration || 0; }
   set rate(r) { this.seq.playbackRate = r; }
   set gain(v) { this._gain = v; this.synth.setSystemParameter("gain", v); }
+  mute(ch, on) { this.synth.midiChannels[ch]?.setSystemParameter("isMuted", on); }
   set key(k) {
     this.synth.lockMIDIParameter("keyShift", false);
     this.synth.systemExclusive(KEY_SYSEX(k));
@@ -229,6 +262,11 @@ class MainThreadMidi {
   get duration() { return this.seq.duration || 0; }
   set rate(r) { this.seq.playbackRate = r; }
   set gain(v) { this.synth.setSystemParameter("gain", v); }
+  mute(ch, on) {
+    const c = this.synth.midiChannels[ch];
+    if (c?.setSystemParameter) c.setSystemParameter("isMuted", on);
+    else if (c) { c.systemParameters.isMuted = on; if (on) c.stopAllNotes?.(true); }
+  }
   set key(k) {
     this.synth.lockMIDIParameter("keyShift", false);
     this.synth.systemExclusive(KEY_SYSEX(k));
@@ -243,6 +281,8 @@ export class Engine {
     this.midi = null;
     this.mode = null; // "midi" | "media" | null
     this.key = 0;
+    this.melody = true; // play the sung melody (guide)
+    this.melodyChannels = []; // where it is in the current song
     this.tempo = 1;
     this.volume = 0.8;
     this.soundfontName = "";
@@ -352,9 +392,15 @@ export class Engine {
     this.stop();
     this.mode = "midi";
     this._endToken++;
+    try {
+      this.melodyChannels = findMelody(BasicMIDI.fromArrayBuffer(buffer.slice(0), fileName));
+    } catch {
+      this.melodyChannels = [];
+    }
     await this.midi.play(buffer, fileName, this.tempo);
     this._applyQuality(); // the warm-up resets the synth
     this.applyKey();
+    this.applyMelody();
     this._watchDrops();
   }
 
@@ -439,5 +485,18 @@ export class Engine {
 
   applyKey() {
     if (this.midi) this.midi.key = this.key;
+  }
+
+  /** Melody guide on or off (MIDI songs only). */
+  setMelody(on) {
+    this.melody = !!on;
+    this.applyMelody();
+  }
+
+  applyMelody() {
+    if (!this.midi?.mute) return;
+    for (let ch = 0; ch < 16; ch++) {
+      try { this.midi.mute(ch, !this.melody && this.melodyChannels.includes(ch)); } catch { /* no such channel */ }
+    }
   }
 }

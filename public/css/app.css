@@ -368,18 +368,21 @@ body.dock-hidden .panel { bottom: 16px; }
   #dock { bottom: 6px; padding: 4px 8px; gap: 4px; border-radius: 18px; }
   #dock .dock-group + .dock-group { padding-left: 6px; margin-left: 0; }
   #dock button { height: 40px; min-width: 38px; }
-  #dock .nav button { height: 40px; width: 38px; min-width: 38px; padding: 0; }
+  #dock .nav button { height: 40px; width: 34px; min-width: 34px; padding: 0; }
   #dock .nav button span { display: none; }
   #dock .transport { gap: 4px; }
-  #dock .transport button { width: 36px; min-width: 36px; }
+  #dock .transport button { width: 34px; min-width: 34px; }
   #dock button.play { width: 42px; min-width: 42px; height: 42px; }
   #dock .steps { gap: 4px; }
-  #dock .step button { width: 24px; min-width: 24px; height: 34px; font-size: 18px; }
+  #dock .step button { width: 22px; min-width: 22px; height: 34px; font-size: 18px; }
   #dock .step button.readout { min-width: 42px; width: auto; padding: 0 3px; }
   #dock .step b { font-size: 14px; }
   #dock .step span { font-size: 8.5px; }
   #dock { max-width: calc(100vw - 12px); }
-  #dock .view button { width: 34px; min-width: 34px; }
+  #dock .view button { width: 30px; min-width: 30px; }
   .panel { top: 8px; }
   .list-help { display: none; }
 }
+
+/* Melody guide button: dimmed while the melody is off */
+#melodyBtn.off { color: var(--muted); }

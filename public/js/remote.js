@@ -63,6 +63,10 @@ function renderState() {
   $("#now").innerHTML = n ? `<b>${pad(n.number)}</b> ${esc(n.title)}${n.artist ? ` <span>· ${esc(n.artist)}</span>` : ""}` : "Nothing playing";
   $("#btnPause").textContent = n && !state.paused ? "⏸" : "▶";
   $("#outKey").textContent = `${state.key > 0 ? "+" : ""}${state.key ?? 0}`;
+  const mel = state.melody !== false;
+  $("#btnMelody").textContent = `♪ Melody: ${mel ? "On" : "Off"}`;
+  $("#btnMelody").setAttribute("aria-pressed", String(mel));
+  $("#btnMelody").classList.toggle("off", !mel);
   $("#outTempo").textContent = `${Math.round((state.tempo ?? 1) * 100)}%`;
   $("#outVol").textContent = Math.round((state.volume ?? 0.8) * 100);
   renderLyrics(state.lyrics);
@@ -218,6 +222,7 @@ function bind() {
     }),
   );
   $("#btnPause").addEventListener("click", () => send({ type: "pause" }));
+  $("#btnMelody").addEventListener("click", () => send({ type: "melody", value: state.melody === false }));
   $("#btnSkip").addEventListener("click", () => send({ type: "skip" }));
 }
 

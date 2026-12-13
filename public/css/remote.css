@@ -80,3 +80,7 @@ main { flex: 1; overflow: hidden; display: flex; flex-direction: column; }
 
 #toast { position: fixed; left: 50%; bottom: 90px; transform: translateX(-50%) translateY(10px); opacity: 0; background: #1d2650; padding: 10px 18px; border-radius: 999px; transition: .2s; pointer-events: none; max-width: 90vw; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; z-index: 20; }
 #toast.show { opacity: 1; transform: translateX(-50%); }
+
+/* Melody guide: full width, highlighted while on */
+#btnMelody { width: 100%; padding: 14px; font-size: 17px; font-weight: 700; border-radius: 12px; background: var(--accent); color: #fff; border: 0; }
+#btnMelody.off { background: transparent; color: var(--muted); border: 1px solid var(--line); }
