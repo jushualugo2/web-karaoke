@@ -122,9 +122,9 @@
     <div class="stats" id="stats"></div>
 
     <button class="item alert" id="grant" hidden><i>🔓</i><span class="txt"><b>Allow file access</b><small id="grantHint">Needed to read your songs</small></span><span class="go">›</span></button>
-    <button class="item alert" id="create" hidden><i>✨</i><span class="txt"><b>Create WebKaraoke folder</b><small>In internal storage</small></span><span class="go">›</span></button>
+    <button class="item alert" id="create" hidden><i>📦</i><span class="txt"><b>No WebKaraoke folder yet</b><small>Import WebKaraoke.zip to add it</small></span><span class="go">›</span></button>
 
-    <button class="item" id="importItem"><i>📦</i><span class="txt"><b>Import zip</b><small id="importSub">Unpack WebKaraoke.zip into the folder</small></span><span class="go">›</span></button>
+    <button class="item" id="importItem"><i>📦</i><span class="txt"><b>Import zip</b><small id="importSub">Adds the WebKaraoke folder from WebKaraoke.zip</small></span><span class="go">›</span></button>
     <button class="item" id="dlItem"><i>⬇️</i><span class="txt"><b>Download files</b><small id="dlSub">Songs, soundfonts, backgrounds</small></span><span class="go">›</span></button>
     <div id="dlBox" hidden>
       <textarea id="dlUrl" rows="2" placeholder="Paste your Google Drive link to links.txt, or the file links" autocomplete="off" spellcheck="false"></textarea>
@@ -246,7 +246,7 @@ const after = () => { lastKey = ""; setTimeout(refresh, 200); };
 $("#openScreen").onclick = () => { A?.setFullscreen(true); location.href = "./"; };
 $("#openRemote").onclick = () => { location.href = "remote"; };
 $("#grant").onclick = () => A?.requestStorage();
-$("#create").onclick = () => { if (A?.createFolders() === "error") alert("Could not create the folder. Check file access."); after(); };
+$("#create").onclick = () => $("#importItem").click();
 $("#pickFolder").onclick = () => { folderEdited = false; A?.pickFolder("main"); };
 $("#extraItem").onclick = (e) => { if (!e.target.closest("#clearExtra")) pickExtra(); };
 $("#extraItem").onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); pickExtra(); } };

@@ -227,23 +227,12 @@ public class MainActivity extends Activity {
         return ok ? root.getAbsolutePath() : "error";
     }
 
-    /**
-     * Ready to go with no setup: on first launch ask for file access, and once it is
-     * allowed create the WebKaraoke folder if there is none.
-     */
+    /** First launch: ask for file access. The WebKaraoke folder itself comes from WebKaraoke.zip (Import zip). */
     private void autoSetup() {
         SharedPreferences p = getSharedPreferences("settings", MODE_PRIVATE);
-        if (!hasStorageAccess()) {
-            if (!p.getBoolean("askedStorage", false)) {
-                p.edit().putBoolean("askedStorage", true).apply();
-                new Bridge().requestStorage();
-            }
-            return;
-        }
-        if (!p.getBoolean("autoCreated", false)) {
-            p.edit().putBoolean("autoCreated", true).apply();
-            File dir = KaraokeService.findSongDir(this);
-            if (dir == null || !dir.isDirectory()) createFolders();
+        if (!hasStorageAccess() && !p.getBoolean("askedStorage", false)) {
+            p.edit().putBoolean("askedStorage", true).apply();
+            new Bridge().requestStorage();
         }
     }
 

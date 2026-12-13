@@ -307,6 +307,13 @@ public final class Downloader {
         return out;
     }
 
+    /** "WebKaraoke/bgv/x.mp4" → "bgv/x.mp4": the zip may hold the folder itself. */
+    static String stripTop(String path) {
+        int i = path.indexOf('/');
+        if (i > 0 && path.substring(0, i).equalsIgnoreCase("WebKaraoke")) return path.substring(i + 1);
+        return path;
+    }
+
     static boolean safePath(String path) {
         if (path.isEmpty() || path.startsWith("/") || path.contains(":") || path.contains("\\")) return false;
         String[] parts = path.split("/");
@@ -444,7 +451,7 @@ public final class Downloader {
             ZipEntry e;
             while ((e = in.getNextEntry()) != null) {
                 check();
-                String path = e.getName().replace('\\', '/');
+                String path = stripTop(e.getName().replace('\\', '/'));
                 if (e.isDirectory() || !safePath(path)) continue;
                 File f = new File(root, path);
                 if (!f.getCanonicalPath().startsWith(rootPath + File.separator)) continue;

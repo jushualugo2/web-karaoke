@@ -23,7 +23,7 @@ To use a phone as a remote, connect it to the same Wi-Fi and scan the QR code on
 
 1. Copy `WebKaraoke.apk` to the phone and open it. Allow "Install unknown apps" for your file manager when asked.
 2. Open **Web Karaoke**. The first time, it opens the file access screen: turn on "Allow access to manage all files" and go back.
-3. The app creates the **WebKaraoke** folder in internal storage by itself. Put songs and an `.sf2`/`.sf3` soundfont in it.
+3. Tap **Import zip** and pick your `WebKaraoke.zip` (see below). It adds the **WebKaraoke** folder to internal storage, with your songs and soundfonts.
 4. The app shows an address and QR code. Open the address on the TV browser, or tap **Karaoke screen on this device**.
 
 The server keeps running in the background while its notification shows. Stop it from the notification or the app.
@@ -36,7 +36,7 @@ The signing key is created once in `android/keystore/`. Keep it, because updates
 
 1. On the PC: `npm run zip -- "D:\path\to\WebKaraoke"`. This makes `WebKaraoke.zip` next to the folder (base pack, soundfonts, songs, backgrounds).
 2. Get the zip onto the phone any way you like: USB cable, the Google Drive app, Bluetooth, a memory card.
-3. In the app: **Import zip** and pick it. It is unpacked into the WebKaraoke folder; files already there are kept.
+3. In the app: **Import zip** and pick it. The zip holds the WebKaraoke folder itself, so it lands in internal storage ready to use; files already there are kept.
 
 Or upload `WebKaraoke.zip` to Google Drive, share it with **Anyone with the link**, and paste that one link into **Download files**.
 
@@ -60,7 +60,7 @@ Only upload files you have the right to share.
 
 ## Your karaoke folder
 
-The Android app creates this for you:
+The zip from `npm run zip` holds this folder:
 
 ```
 WebKaraoke/
