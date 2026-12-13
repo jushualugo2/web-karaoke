@@ -72,6 +72,13 @@
   .row input { flex: 1; min-width: 0; font: inherit; font-size: 14px; color: inherit; background: #0a0f22; border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; }
   .row button { border: 1px solid var(--line); background: var(--card2); color: inherit; border-radius: 12px; padding: 0 14px; font: inherit; font-size: 14px; cursor: pointer; }
 
+  #dlBox { margin-top: 8px; padding: 12px; border-radius: 16px; background: #0a0f22; border: 1px solid var(--line); }
+  #dlBox .row { margin-top: 0; }
+  .bar { height: 8px; border-radius: 99px; background: var(--card2); overflow: hidden; margin-top: 12px; }
+  .bar i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, var(--accent), var(--accent2)); transition: width .4s; }
+  #dlMsg { margin-top: 8px; font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
+  #dlMsg.err { color: var(--warn); }
+  #dlMsg.ok { color: var(--ok); }
   footer { display: flex; flex-direction: column; align-items: center; gap: 10px; color: var(--muted); font-size: 12px; padding: 6px 0; }
   .stop { border: 1px solid rgba(255,107,107,.35); background: rgba(255,107,107,.1); color: #ff8a8a; font: inherit; font-weight: 700;
           font-size: 15px; cursor: pointer; padding: 12px 28px; border-radius: 999px; min-width: 200px; }
@@ -113,6 +120,13 @@
 
     <button class="item alert" id="grant" hidden><i>🔓</i><span class="txt"><b>Allow file access</b><small id="grantHint">Needed to read your songs</small></span><span class="go">›</span></button>
     <button class="item alert" id="create" hidden><i>✨</i><span class="txt"><b>Create WebKaraoke folder</b><small>In internal storage</small></span><span class="go">›</span></button>
+
+    <button class="item" id="dlItem"><i>⬇️</i><span class="txt"><b>Download files</b><small id="dlSub">Songs, soundfonts, backgrounds</small></span><span class="go">›</span></button>
+    <div id="dlBox" hidden>
+      <div class="row"><input id="dlUrl" placeholder="Link to webkaraoke.txt" autocomplete="off" spellcheck="false" inputmode="url"><button id="dlGo">Download</button></div>
+      <div class="bar" id="dlBar" hidden><i></i></div>
+      <div id="dlMsg">Only missing files are downloaded. You can leave the app while it runs.</div>
+    </div>
 
     <button class="item" id="pickFolder"><i>📁</i><span class="txt"><b>Song folder</b><small id="folderName">—</small></span><span class="go">›</span></button>
     <div class="item" id="extraItem" role="button" tabindex="0"><i>➕</i><span class="txt"><b>Extra songs</b><small id="extraName">None</small></span>
@@ -242,6 +256,53 @@ $("#rescan").onclick = async (e) => {
   await countSongs(true);
 };
 $("#stop").onclick = () => { if (confirm("Stop the karaoke server and close the app?")) A?.stopAndExit(); };
+
+// ---- Download files from a hosted list
+const mb = (b) => b >= 1e9 ? (b / 1e9).toFixed(2) + " GB" : (b / 1e6).toFixed(b < 1e7 ? 1 : 0) + " MB";
+let dlTimer = null;
+function dlShow(st) {
+  const running = st.state === "running";
+  $("#dlGo").textContent = running ? "Stop" : "Download";
+  $("#dlUrl").disabled = running;
+  $("#dlBar").hidden = !running && st.state !== "done";
+  const pct = st.bytesTotal ? Math.min(100, (st.bytesDone / st.bytesTotal) * 100) : st.state === "done" ? 100 : 0;
+  $("#dlBar i").style.width = pct + "%";
+  const msg = $("#dlMsg");
+  msg.className = st.state === "error" ? "err" : st.state === "done" ? "ok" : "";
+  if (running && st.filesTotal) {
+    msg.textContent = `${st.current || "…"} · file ${Math.min(st.filesDone + 1, st.filesTotal)} of ${st.filesTotal} · ${mb(st.bytesDone)} of ${mb(st.bytesTotal)}`;
+  } else if (st.state !== "idle") msg.textContent = st.message + (st.filesSkipped && st.state === "done" ? ` (${st.filesSkipped} already here)` : "");
+  $("#dlSub").textContent = running ? `Downloading… ${Math.floor(pct)}%` : st.state === "done" ? "Up to date" : "Songs, soundfonts, backgrounds";
+}
+function dlPoll() {
+  if (!A?.downloadStatus) return;
+  const st = JSON.parse(A.downloadStatus());
+  dlShow(st);
+  if (st.state === "running") dlTimer = setTimeout(dlPoll, 700);
+  else {
+    dlTimer = null;
+    if (st.state === "done") { lastKey = ""; refresh(); countSongs(true); }
+  }
+}
+$("#dlItem").onclick = () => {
+  const box = $("#dlBox");
+  box.hidden = !box.hidden;
+  if (!box.hidden && !$("#dlUrl").value) $("#dlUrl").value = A?.getDownloadUrl?.() || "";
+  if (!box.hidden) $("#dlUrl").focus();
+};
+$("#dlGo").onclick = () => {
+  if (!A?.startDownload) return;
+  if (JSON.parse(A.downloadStatus()).state === "running") { A.cancelDownload(); return; }
+  const url = $("#dlUrl").value.trim();
+  if (!/^https?:\/\//i.test(url)) { $("#dlMsg").className = "err"; $("#dlMsg").textContent = "Paste the link to your webkaraoke.txt (starts with https://)."; return; }
+  const r = A.startDownload(url);
+  if (r !== "ok") { $("#dlMsg").className = "err"; $("#dlMsg").textContent = r; return; }
+  clearTimeout(dlTimer);
+  setTimeout(dlPoll, 300);
+};
+$("#dlUrl").onkeydown = (e) => { if (e.key === "Enter") $("#dlGo").click(); };
+// Download already running (app reopened): show it.
+if (A?.downloadStatus && JSON.parse(A.downloadStatus()).state === "running") { $("#dlBox").hidden = false; dlPoll(); }
 
 window.onAndroidResume = () => { A?.rescan(); lastKey = ""; refresh(); };
 refresh();

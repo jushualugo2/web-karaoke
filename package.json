@@ -7,7 +7,8 @@
     "start": "node server.js",
     "postinstall": "node build.mjs",
     "apk": "node android/build-apk.mjs",
-    "pack-songs": "node pack-songs.mjs"
+    "pack-songs": "node pack-songs.mjs",
+    "filelist": "node make-filelist.mjs"
   },
   "license": "UNLICENSED",
   "type": "commonjs",

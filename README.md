@@ -32,6 +32,22 @@ On an Android TV box the app shows up on the TV home screen and can be the scree
 To rebuild after changing the code: `npm run apk`. This needs JDK 17+ and the Android SDK, but not Gradle or internet.
 The signing key is created once in `android/keystore/`. Keep it, because updates to an installed app must be signed with the same key.
 
+## Download files into the app
+
+The app's **Download files** button fills the WebKaraoke folder from a link you host, so a new phone is ready
+without copying anything by hand.
+
+1. On the PC: `npm run filelist -- "D:\path\to\WebKaraoke"`. This writes `webkaraoke.txt` (the list of files) in that folder.
+2. Upload the folder with its sub-folders and `webkaraoke.txt` to a web host that keeps paths
+   (your own server, Cloudflare R2, a static site…). If your host gives every file its own link (Google Drive,
+   Dropbox), add each link as a third column in `webkaraoke.txt`: `size<TAB>path<TAB>link`. Share links are turned into direct downloads.
+3. In the app: **Download files**, paste the link to `webkaraoke.txt`, tap **Download**.
+
+Only missing files download, and a stopped download resumes. To build the link into the app,
+put it in `android/res/values/strings.xml` (`download_source`) and run `npm run apk`.
+
+Only host files you have the right to share.
+
 ## Your karaoke folder
 
 The Android app creates this for you:

@@ -304,6 +304,41 @@ public class MainActivity extends Activity {
             KaraokeService.rescan(MainActivity.this);
         }
 
+        /** The saved download link, or the one built into the app (res/values/strings.xml). */
+        @JavascriptInterface
+        public String getDownloadUrl() {
+            String saved = getSharedPreferences("settings", MODE_PRIVATE).getString("downloadUrl", "");
+            return !saved.isEmpty() ? saved : getString(R.string.download_source);
+        }
+
+        /** Downloads the files listed at url into the WebKaraoke folder, in the background. */
+        @JavascriptInterface
+        public String startDownload(String url) {
+            if (!hasStorageAccess()) return "Allow file access first";
+            url = url == null ? "" : url.trim();
+            getSharedPreferences("settings", MODE_PRIVATE).edit().putString("downloadUrl", url).apply();
+            KaraokeServer s = KaraokeService.server;
+            File root = s != null && s.getSongDir() != null ? s.getSongDir() : KaraokeService.findSongDir(MainActivity.this);
+            final android.content.Context app = getApplicationContext();
+            Downloader.start(url, root, new Runnable() {
+                @Override
+                public void run() {
+                    KaraokeService.rescan(app);
+                }
+            });
+            return "ok";
+        }
+
+        @JavascriptInterface
+        public String downloadStatus() {
+            return Downloader.statusJson();
+        }
+
+        @JavascriptInterface
+        public void cancelDownload() {
+            Downloader.cancel();
+        }
+
         @JavascriptInterface
         public void rescan() {
             KaraokeService.rescan(MainActivity.this);
