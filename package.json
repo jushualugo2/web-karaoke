@@ -1,6 +1,6 @@
 {
   "name": "web-karaoke",
-  "version": "1.5.0",
+  "version": "1.5.1",
   "description": "Browser karaoke player for .kar/.mid/.mp3 songs with SF2 soundfonts and a phone remote",
   "scripts": {
     "build": "node build.mjs",

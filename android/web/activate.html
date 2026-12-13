@@ -45,11 +45,13 @@
     go.textContent = "Checking…";
     // Let the button repaint before the (slow on purpose) check runs.
     setTimeout(() => {
-      const r = Android.activate(pw.value);
+      let r;
+      try { r = String(Android.activate(pw.value)); } catch (err) { r = "error:" + err; }
       if (r === "ok") { go.textContent = "Welcome!"; msg.textContent = ""; return; }
       go.disabled = false;
       go.textContent = "Unlock";
-      msg.textContent = r.startsWith("wait:") ? `Too many tries. Wait ${r.slice(5)} seconds.` : "That's not the password.";
+      msg.textContent = r.startsWith("wait:") ? `Too many tries. Wait ${r.slice(5)} seconds.`
+        : r.startsWith("error:") ? "Something went wrong: " + r.slice(6) : "That's not the password.";
       pw.value = "";
       pw.classList.remove("shake"); void pw.offsetWidth; pw.classList.add("shake");
       pw.focus();

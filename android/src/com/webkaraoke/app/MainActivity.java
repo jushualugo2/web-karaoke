@@ -389,6 +389,106 @@ public class MainActivity extends Activity {
             KaraokeService.rescan(MainActivity.this);
         }
 
+        // ---- Access password (first install)
+        @JavascriptInterface
+        public String activate(String password) {
+            String r;
+            try {
+                r = Access.activate(MainActivity.this, password);
+            } catch (Throwable e) {
+                android.util.Log.e("WebKaraoke", "activate failed", e);
+                return "error:" + e;
+            }
+            if ("ok".equals(r)) {
+                runOnUiThread(new Runnable() {
+                    @Override
+                    public void run() {
+                        startApp();
+                    }
+                });
+            }
+            return r;
+        }
+
+        // ---- PIN lock
+        @JavascriptInterface
+        public boolean hasPin() {
+            return PinLock.hasPin(MainActivity.this);
+        }
+
+        @JavascriptInterface
+        public boolean isLocked() {
+            return PinLock.isLocked(MainActivity.this);
+        }
+
+        @JavascriptInterface
+        public String unlock(String pin) {
+            return PinLock.unlock(MainActivity.this, pin);
+        }
+
+        @JavascriptInterface
+        public String setPin(String current, String next) {
+            return PinLock.setPin(MainActivity.this, current, next);
+        }
+
+        @JavascriptInterface
+        public String removePin(String current) {
+            return PinLock.removePin(MainActivity.this, current);
+        }
+
+        @JavascriptInterface
+        public void checkUpdate() {
+            Updater.check(appVersion());
+        }
+
+        @JavascriptInterface
+        public String updateStatus() {
+            return Updater.statusJson();
+        }
+
+        /** Downloads and installs the update; first asks to allow installing apps if needed. */
+        @JavascriptInterface
+        public String startUpdate() {
+            if (!getPackageManager().canRequestPackageInstalls()) {
+                runOnUiThread(new Runnable() {
+                    @Override
+                    public void run() {
+                        try {
+                            startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                                    Uri.parse("package:" + getPackageName())));
+                        } catch (Exception ignored) {
+                        }
+                    }
+                });
+                return "allow";
+            }
+            Updater.download(MainActivity.this);
+            return "ok";
+        }
+
+        /** Lets the user pick a zip (e.g. WebKaraoke.zip) to unpack into the WebKaraoke folder. */
+        @JavascriptInterface
+        public String importZip() {
+            if (!hasStorageAccess()) return "Allow file access first";
+            if (ZipImport.isRunning()) return "An import is already running";
+            runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                    Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+                    i.addCategory(Intent.CATEGORY_OPENABLE);
+                    i.setType("*/*");
+                    i.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"application/zip", "application/x-zip-compressed", "application/octet-stream"});
+                    try {
+                        startActivityForResult(i, PICK_ZIP);
+                    } catch (Exception e) {
+                        web.evaluateJavascript("alert('This device has no file picker.')", null);
+                    }
+                }
+            });
+            return "ok";
+        }
+
+        // ---- PIN lock
         @JavascriptInterface
         public String importStatus() {
             return ZipImport.statusJson();
