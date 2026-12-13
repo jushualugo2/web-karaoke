@@ -162,27 +162,39 @@ body:not(.dock-hidden) #lyrics.pos-bottom { bottom: calc(9vh + 70px); }
 
 /* ============ DOCK ============ */
 #dock {
-  position: fixed; left: 50%; bottom: 14px; transform: translateX(-50%); display: flex; gap: 10px;
-  background: rgba(10,14,30,.88); backdrop-filter: blur(12px); border: 1px solid var(--line); border-radius: 18px;
-  padding: 8px; transition: opacity .35s, transform .35s; z-index: 20; max-width: calc(100vw - 20px); overflow-x: auto;
+  position: fixed; left: 50%; bottom: 14px; transform: translateX(-50%); display: flex; align-items: center; gap: 6px;
+  background: rgba(10,14,30,.82); backdrop-filter: blur(14px); border: 1px solid rgba(255,255,255,.08); border-radius: 22px;
+  padding: 8px 10px; transition: opacity .35s, transform .35s; z-index: 20; max-width: calc(100vw - 20px);
+  box-shadow: 0 10px 40px rgba(0,0,0,.35);
 }
 body.dock-hidden #dock { opacity: 0; transform: translateX(-50%) translateY(30px); pointer-events: none; }
-#dockHandle {
-  position: fixed; right: 14px; bottom: 12px; z-index: 20; padding: 6px 12px; font-size: 13px; border-radius: 999px;
-  background: rgba(10,14,30,.6); color: var(--muted); border: 1px solid var(--line); opacity: .55; transition: opacity .2s;
-}
-#dockHandle:hover, #dockHandle:focus-visible { opacity: 1; color: var(--text); }
-.dock-group { display: flex; gap: 4px; }
-.dock-group + .dock-group { border-left: 1px solid var(--line); padding-left: 10px; }
+.dock-group { display: flex; align-items: center; gap: 2px; }
+.dock-group + .dock-group { border-left: 1px solid rgba(255,255,255,.08); padding-left: 8px; margin-left: 2px; }
 #dock button {
-  flex-direction: column; gap: 2px; min-width: 58px; padding: 6px 8px; border-radius: 12px; background: transparent; border: 0; position: relative;
+  display: inline-flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;
+  min-width: 48px; height: 48px; padding: 0 6px; border-radius: 14px; background: transparent; border: 0; color: var(--text); position: relative;
 }
-#dock button:hover { background: rgba(255,255,255,.08); }
-#dock button i { font-style: normal; font-size: 20px; line-height: 24px; }
-#dock button b { font-size: 16px; line-height: 24px; font-variant-numeric: tabular-nums; }
-#dock button span { font-size: 11px; color: var(--muted); white-space: nowrap; }
-#dock button em { position: absolute; top: 2px; right: 6px; background: var(--accent); color: #fff; font-style: normal; font-size: 11px; font-weight: 700; border-radius: 999px; padding: 0 6px; }
+#dock button:hover { background: rgba(255,255,255,.07); }
+#dock .ic { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; opacity: .9; }
+
+#dock button span { font-size: 10.5px; color: var(--muted); white-space: nowrap; line-height: 1; }
+#dock .nav button { height: 52px; }
+#dock button em { position: absolute; top: 3px; right: 5px; background: var(--accent); color: #fff; font-style: normal; font-size: 10px; font-weight: 700; border-radius: 999px; padding: 1px 5px; line-height: 1.3; }
 #dock button em:empty { display: none; }
+/* Play: the one bright button */
+#dock .transport { gap: 6px; }
+#dock button.play { width: 52px; min-width: 52px; height: 52px; border-radius: 50%; background: linear-gradient(135deg, var(--accent), #b44dff); box-shadow: 0 4px 18px rgba(255,79,154,.35); }
+#dock button.play:hover { filter: brightness(1.1); background: linear-gradient(135deg, var(--accent), #b44dff); }
+#dock button.play .ic { width: 24px; height: 24px; opacity: 1; }
+/* Key / Tempo / Volume: − value + pills */
+#dock .steps { gap: 6px; }
+.step { display: flex; align-items: center; background: rgba(255,255,255,.06); border-radius: 999px; padding: 2px; }
+#dock .step button { min-width: 30px; width: 30px; height: 40px; border-radius: 999px; font-size: 20px; font-weight: 500; color: var(--muted); }
+#dock .step button:hover { color: var(--text); }
+#dock .step button.readout { width: auto; min-width: 50px; gap: 2px; color: var(--text); }
+#dock .step b { font-size: 15px; line-height: 1; font-variant-numeric: tabular-nums; }
+#dock .step span { font-size: 9.5px; text-transform: uppercase; letter-spacing: .06em; }
+#dock .view button { min-width: 40px; width: 40px; }
 
 /* ============ PANELS ============ */
 .panel {
@@ -260,19 +272,26 @@ body.dock-hidden #dock { opacity: 0; transform: translateX(-50%) translateY(30px
 @keyframes spin { to { transform: rotate(360deg); } }
 
 @media (max-width: 1150px) {
-  #dock { gap: 4px; padding: 6px; }
-  .dock-group + .dock-group { padding-left: 4px; }
-  #dock button { min-width: 40px; padding: 6px 5px; }
-  #dock button span { display: none; }
-  #dock button.readout span { display: block; }
+  #dock .nav button span { display: none; }
+  #dock .nav button { height: 48px; min-width: 44px; }
 }
-@media (max-width: 700px) {
-  #dock { flex-wrap: wrap; justify-content: center; }
-  #dock { left: 10px; right: 10px; transform: none; bottom: 8px; }
+@media (max-width: 760px) {
+  /* Two tidy rows: menu + playback, then Key / Tempo / Volume + view */
+  #dock { flex-wrap: wrap; justify-content: center; row-gap: 6px; left: 6px; right: 6px; transform: none; bottom: 6px; padding: 6px; max-width: none; }
   body.dock-hidden #dock { transform: translateY(30px); }
-  .panel { top: 8px; right: 8px; left: 8px; width: auto; bottom: 96px; }
+  #dock .dock-group + .dock-group { border-left: 0; padding-left: 0; margin-left: 0; }
+  #dock .nav { margin-right: 8px; }
+  #dock .nav button { min-width: 36px; width: 38px; height: 44px; padding: 0; }
+  #dock .transport button { min-width: 38px; width: 38px; height: 44px; }
+  #dock button.play { width: 46px; min-width: 46px; height: 46px; }
+  #dock .steps { gap: 4px; }
+  #dock .step button { min-width: 22px; width: 22px; height: 38px; font-size: 18px; }
+  #dock .step button.readout { min-width: 38px; padding: 0 1px; }
+  #dock .step span { font-size: 8.5px; letter-spacing: .03em; }
+  #dock .view { gap: 0; margin-left: 2px; }
+  #dock .view button { min-width: 32px; width: 32px; height: 40px; }
+  .panel { top: 8px; right: 8px; left: 8px; width: auto; bottom: 120px; }
   body.dock-hidden .panel { bottom: 8px; }
-  #dock button { min-width: 50px; }
 }
 
 /* ---- Panels never cover the lyrics ----

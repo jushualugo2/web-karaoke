@@ -978,7 +978,9 @@ function updateHud() {
   $("#keyReadout").textContent = `${engine.key > 0 ? "+" : ""}${engine.key}`;
   $("#tempoReadout").textContent = `${Math.round(engine.tempo * 100)}%`;
   $("#volReadout").textContent = Math.round(engine.volume * 100);
-  $("#pauseIcon").textContent = now && !engine.paused ? "⏸" : "▶";
+  const playing = !!now && !engine.paused;
+  $("#pauseIcon").setAttribute("href", playing ? "#i-pause" : "#i-play");
+  $("#pauseBtn").classList.toggle("playing", playing);
 }
 
 // ================================================================ number entry
