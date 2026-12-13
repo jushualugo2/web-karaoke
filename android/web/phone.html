@@ -73,7 +73,10 @@
   .row button { border: 1px solid var(--line); background: var(--card2); color: inherit; border-radius: 12px; padding: 0 14px; font: inherit; font-size: 14px; cursor: pointer; }
 
   #dlBox { margin-top: 8px; padding: 12px; border-radius: 16px; background: #0a0f22; border: 1px solid var(--line); }
-  #dlBox .row { margin-top: 0; }
+  #dlUrl { width: 100%; box-sizing: border-box; resize: vertical; font: inherit; font-size: 14px; color: inherit; background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; }
+  .dlgo { width: 100%; margin-top: 8px; padding: 12px; border: 0; border-radius: 12px; font: inherit; font-weight: 800; color: #fff; cursor: pointer;
+          background: linear-gradient(90deg, var(--accent), #b44dff); }
+  textarea:focus-visible { outline: 3px solid #ffd34d; outline-offset: 2px; }
   .bar { height: 8px; border-radius: 99px; background: var(--card2); overflow: hidden; margin-top: 12px; }
   .bar i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, var(--accent), var(--accent2)); transition: width .4s; }
   #dlMsg { margin-top: 8px; font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
@@ -123,9 +126,10 @@
 
     <button class="item" id="dlItem"><i>⬇️</i><span class="txt"><b>Download files</b><small id="dlSub">Songs, soundfonts, backgrounds</small></span><span class="go">›</span></button>
     <div id="dlBox" hidden>
-      <div class="row"><input id="dlUrl" placeholder="Link to webkaraoke.txt" autocomplete="off" spellcheck="false" inputmode="url"><button id="dlGo">Download</button></div>
+      <textarea id="dlUrl" rows="2" placeholder="Paste your Google Drive link to links.txt, or the file links" autocomplete="off" spellcheck="false"></textarea>
+      <button class="dlgo" id="dlGo">Download</button>
       <div class="bar" id="dlBar" hidden><i></i></div>
-      <div id="dlMsg">Only missing files are downloaded. You can leave the app while it runs.</div>
+      <div id="dlMsg">Only missing files download. You can leave the app while it runs.</div>
     </div>
 
     <button class="item" id="pickFolder"><i>📁</i><span class="txt"><b>Song folder</b><small id="folderName">—</small></span><span class="go">›</span></button>
@@ -294,13 +298,12 @@ $("#dlGo").onclick = () => {
   if (!A?.startDownload) return;
   if (JSON.parse(A.downloadStatus()).state === "running") { A.cancelDownload(); return; }
   const url = $("#dlUrl").value.trim();
-  if (!/^https?:\/\//i.test(url)) { $("#dlMsg").className = "err"; $("#dlMsg").textContent = "Paste the link to your webkaraoke.txt (starts with https://)."; return; }
+  if (!/https?:\/\//i.test(url)) { $("#dlMsg").className = "err"; $("#dlMsg").textContent = "Paste your Google Drive link (starts with https://)."; return; }
   const r = A.startDownload(url);
   if (r !== "ok") { $("#dlMsg").className = "err"; $("#dlMsg").textContent = r; return; }
   clearTimeout(dlTimer);
   setTimeout(dlPoll, 300);
 };
-$("#dlUrl").onkeydown = (e) => { if (e.key === "Enter") $("#dlGo").click(); };
 // Download already running (app reopened): show it.
 if (A?.downloadStatus && JSON.parse(A.downloadStatus()).state === "running") { $("#dlBox").hidden = false; dlPoll(); }
 

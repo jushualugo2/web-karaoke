@@ -1,46 +1,59 @@
 package com.webkaraoke.app;
 
+import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.io.UnsupportedEncodingException;
 import java.net.HttpURLConnection;
 import java.net.URL;
+import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipInputStream;
 
 /**
- * Downloads the files listed in a hosted list file (webkaraoke.txt) into the WebKaraoke folder.
+ * Fills the WebKaraoke folder from download links, e.g. Google Drive files shared with
+ * "Anyone with the link".
  *
- * List format, one file per line (made by "npm run filelist" on the PC):
- *   size TAB path [TAB url]
- * The url is optional: without it, the path is resolved next to the list file.
- * Lines starting with # are comments.
+ * The input is one or more links (any separator), or one link to a .txt file holding links.
+ * Where each file goes is worked out from its name, as the host reports it:
+ *   songs.pack, songs.idx       → base/
+ *   .sf2 .sf3 .dls              → sound/
+ *   .mid .midi .kar             → songs/
+ *   .zip                        → unpacked into WebKaraoke (entries like bgv/clip.mp4)
  *
- * Files already present with the right size are skipped; a stopped download resumes
- * where it left off (.part file + HTTP Range). Plain Java, no Android classes.
+ * A .txt may also use the older list format: size TAB path [TAB link].
+ *
+ * Files already present with the same size are skipped, zips already unpacked are
+ * skipped, and a stopped download resumes (.part file + HTTP Range). Plain Java.
  */
 public final class Downloader {
     /** Only these folders can be written to. */
     private static final Set<String> FOLDERS = new HashSet<>(Arrays.asList(
             "base", "songs", "sound", "videos", "mp3s", "bgv", "bgphoto", "assets"));
+    private static final String WORK = ".download"; // zips in progress + record of unpacked zips
 
     static final class Item {
-        final String path;
-        final long size;
-        final String url;
+        String url;
+        String name;   // file name as the host reports it
+        String path;   // where it goes, relative to the WebKaraoke folder ("" for a zip)
+        long size = -1;
+        boolean zip;
 
-        Item(String path, long size, String url) {
-            this.path = path;
-            this.size = size;
+        Item(String url) {
             this.url = url;
         }
     }
@@ -60,12 +73,12 @@ public final class Downloader {
         return thread != null && thread.isAlive();
     }
 
-    /** Starts downloading in the background. onDone runs after it ends (e.g. to rescan). */
-    public static synchronized void start(final String listUrl, final File root, final Runnable onDone) {
+    /** Starts in the background. onDone runs after it ends (e.g. to rescan). */
+    public static synchronized void start(final String input, final File root, final Runnable onDone) {
         if (isRunning()) return;
         cancel = false;
         state = "running";
-        message = "Reading the file list…";
+        message = "Checking the links…";
         current = "";
         filesDone = filesTotal = filesSkipped = 0;
         bytesDone = bytesTotal = 0;
@@ -73,10 +86,10 @@ public final class Downloader {
             @Override
             public void run() {
                 try {
-                    runAll(listUrl.trim(), root);
+                    runAll(input == null ? "" : input, root);
                 } catch (Throwable e) {
                     state = cancel ? "cancelled" : "error";
-                    message = cancel ? "Stopped" : String.valueOf(e.getMessage() != null ? e.getMessage() : e);
+                    message = cancel ? "Stopped. Tap Download to resume." : String.valueOf(e.getMessage() != null ? e.getMessage() : e);
                 } finally {
                     current = "";
                     if (onDone != null) {
@@ -103,26 +116,58 @@ public final class Downloader {
                 + ",\"bytesDone\":" + bytesDone + ",\"bytesTotal\":" + bytesTotal + "}";
     }
 
-    private static void runAll(String listUrl, File root) throws IOException {
-        if (!listUrl.matches("(?i)https?://.+")) throw new IOException("The link must start with http:// or https://");
-        String text = new String(readAll(open(fixLink(listUrl), 0)), StandardCharsets.UTF_8);
-        List<Item> items = parse(text);
-        if (items.isEmpty()) throw new IOException("No files in the list. Is the link to webkaraoke.txt?");
+    // ------------------------------------------------------------------ main flow
+
+    private static void runAll(String input, File root) throws IOException {
+        List<String> links = links(input);
+        if (links.isEmpty()) throw new IOException("Paste a link that starts with https://");
         if (!root.isDirectory() && !root.mkdirs()) throw new IOException("Cannot create " + root);
         String rootPath = root.getCanonicalPath();
+        File work = new File(root, WORK);
+        Set<String> unpacked = readUnpacked(work);
 
-        // Work out what is missing first, so the progress total is right.
-        List<Item> todo = new ArrayList<>();
-        List<File> dest = new ArrayList<>();
-        for (Item it : items) {
-            File f = new File(root, it.path);
-            if (!f.getCanonicalPath().startsWith(rootPath + File.separator)) continue;
-            if (f.isFile() && (it.size < 0 || f.length() == it.size)) {
-                filesSkipped++;
+        // 1. Find out each file's name and size (a .txt of links is opened and expanded).
+        List<Item> items = new ArrayList<>();
+        for (int i = 0; i < links.size(); i++) {
+            check();
+            String url = links.get(i);
+            message = "Checking link " + (i + 1) + " of " + links.size() + "…";
+            HttpURLConnection c = open(fixLink(url), 0);
+            String name = fileName(c, url);
+            long len = c.getContentLengthLong();
+            String type = String.valueOf(c.getContentType()).toLowerCase(Locale.ROOT);
+            boolean list = name.toLowerCase(Locale.ROOT).endsWith(".txt") || (name.isEmpty() && type.startsWith("text/plain"));
+            if (list) {
+                String text = new String(readAll(c), StandardCharsets.UTF_8);
+                if (text.contains("\t")) items.addAll(parseTsv(text, url));
+                else for (String l : links(text)) if (!links.contains(l)) links.add(l);
                 continue;
             }
+            c.disconnect();
+            Item it = new Item(url);
+            it.name = name;
+            it.size = len;
+            if (!place(it)) throw new IOException("Don't know where \"" + (name.isEmpty() ? url : name) + "\" goes. Put such files in a .zip with their folders (see the README).");
+            items.add(it);
+        }
+
+        // 2. Skip what is already here.
+        List<Item> todo = new ArrayList<>();
+        for (Item it : items) {
+            if (it.zip) {
+                if (unpacked.contains(it.name + "\t" + it.size)) {
+                    filesSkipped++;
+                    continue;
+                }
+            } else {
+                File f = new File(root, it.path);
+                if (!f.getCanonicalPath().startsWith(rootPath + File.separator)) continue;
+                if (f.isFile() && (it.size < 0 || f.length() == it.size)) {
+                    filesSkipped++;
+                    continue;
+                }
+            }
             todo.add(it);
-            dest.add(f);
             bytesTotal += Math.max(0, it.size);
         }
         filesTotal = todo.size();
@@ -131,21 +176,65 @@ public final class Downloader {
             message = "Everything is already on this phone";
             return;
         }
-        for (int i = 0; i < todo.size(); i++) {
-            if (cancel) throw new IOException("Stopped");
-            Item it = todo.get(i);
-            current = it.path;
-            message = "Downloading " + it.path;
-            String url = it.url != null ? it.url : resolve(listUrl, it.path);
-            fetch(fixLink(url), dest.get(i), it.size);
+
+        // 3. Download (and unpack zips).
+        for (Item it : todo) {
+            check();
+            current = it.name;
+            message = "Downloading " + it.name;
+            if (it.zip) {
+                if (!work.isDirectory() && !work.mkdirs()) throw new IOException("Cannot create " + work);
+                File z = new File(work, it.name);
+                fetch(fixLink(it.url), z, it.size);
+                message = "Unpacking " + it.name + "…";
+                unzip(z, root, rootPath);
+                z.delete();
+                unpacked.add(it.name + "\t" + it.size);
+                writeUnpacked(work, unpacked);
+            } else {
+                fetch(fixLink(it.url), new File(root, it.path), it.size);
+            }
             filesDone++;
         }
         state = "done";
         message = "Downloaded " + filesDone + " file" + (filesDone == 1 ? "" : "s");
     }
 
-    /** Parses the list; skips bad or unsafe lines. */
-    static List<Item> parse(String text) {
+    private static void check() throws IOException {
+        if (cancel) throw new IOException("Stopped");
+    }
+
+    // ------------------------------------------------------------------ links & names
+
+    private static final Pattern URL_RE = Pattern.compile("https?://[^\\s\"'<>,]+", Pattern.CASE_INSENSITIVE);
+
+    /** Every http(s) link in the text, in order, without repeats. */
+    static List<String> links(String text) {
+        Set<String> out = new LinkedHashSet<>();
+        Matcher m = URL_RE.matcher(text);
+        while (m.find()) out.add(m.group());
+        return new ArrayList<>(out);
+    }
+
+    /** Decides where a file goes from its name. False if it is not a known kind. */
+    static boolean place(Item it) {
+        String n = it.name.toLowerCase(Locale.ROOT);
+        if (n.isEmpty() || n.contains("/") || n.contains("\\") || n.startsWith(".")) return false;
+        if (n.endsWith(".zip")) {
+            it.zip = true;
+            it.path = "";
+            return true;
+        }
+        String dir = n.equals("songs.pack") || n.equals("songs.idx") ? "base"
+                : n.matches(".*\\.(sf2|sf3|dls)$") ? "sound"
+                : n.matches(".*\\.(mid|midi|kar|rmi)$") ? "songs" : null;
+        if (dir == null) return false;
+        it.path = dir + "/" + it.name;
+        return true;
+    }
+
+    /** Older list format: size TAB path [TAB link]; without a link, the path sits next to the list. */
+    static List<Item> parseTsv(String text, String listUrl) throws IOException {
         List<Item> out = new ArrayList<>();
         for (String line : text.split("\r?\n")) {
             if (line.isEmpty() || line.startsWith("#")) continue;
@@ -158,22 +247,27 @@ public final class Downloader {
                 continue;
             }
             String path = p[1].trim().replace('\\', '/');
-            if (!safePath(path)) continue;
-            String url = p.length > 2 && p[2].trim().matches("(?i)https?://.+") ? p[2].trim() : null;
-            out.add(new Item(path, size, url));
+            boolean zip = !path.contains("/") && path.toLowerCase(Locale.ROOT).endsWith(".zip");
+            if (!zip && !safePath(path)) continue;
+            String url = p.length > 2 && p[2].trim().matches("(?i)https?://.+") ? p[2].trim() : resolve(listUrl, path);
+            Item it = new Item(url);
+            it.size = size;
+            it.name = path.substring(path.lastIndexOf('/') + 1);
+            it.zip = zip;
+            it.path = zip ? "" : path;
+            out.add(it);
         }
         return out;
     }
 
     static boolean safePath(String path) {
-        if (path.isEmpty() || path.startsWith("/") || path.contains(":")) return false;
+        if (path.isEmpty() || path.startsWith("/") || path.contains(":") || path.contains("\\")) return false;
         String[] parts = path.split("/");
         if (parts.length < 2 || !FOLDERS.contains(parts[0].toLowerCase(Locale.ROOT))) return false;
         for (String s : parts) if (s.isEmpty() || s.equals(".") || s.equals("..")) return false;
         return true;
     }
 
-    /** Resolves a path next to the list file, encoding each part. */
     static String resolve(String listUrl, String path) throws IOException {
         StringBuilder enc = new StringBuilder();
         for (String s : path.split("/")) {
@@ -186,7 +280,10 @@ public final class Downloader {
     private static final Pattern DRIVE = Pattern.compile("drive\\.google\\.com/(?:file/d/|open\\?id=|uc\\?(?:.*&)?id=)([\\w-]+)");
 
     /** Google Drive and Dropbox share links → direct download links. */
-    static String fixLink(String url) {
+    static String fixLink(String url) throws IOException {
+        if (url.contains("drive.google.com/drive/folders/") || url.contains("drive.google.com/drive/u/")) {
+            throw new IOException("That is a Drive folder link. Share each file and paste the file links (or the link to your links.txt).");
+        }
         Matcher m = DRIVE.matcher(url);
         if (m.find()) return "https://drive.usercontent.google.com/download?id=" + m.group(1) + "&export=download&confirm=t";
         if (url.contains("dropbox.com/")) {
@@ -196,6 +293,41 @@ public final class Downloader {
         }
         return url;
     }
+
+    private static final Pattern CD_STAR = Pattern.compile("filename\\*\\s*=\\s*(?:UTF-8|utf-8)''([^;]+)");
+    private static final Pattern CD = Pattern.compile("filename\\s*=\\s*\"?([^\";]+)\"?");
+
+    /** The file's name: from Content-Disposition, else the end of the link. */
+    static String fileName(HttpURLConnection c, String url) {
+        String cd = c.getHeaderField("Content-Disposition");
+        String name = null;
+        if (cd != null) {
+            Matcher m = CD_STAR.matcher(cd);
+            if (m.find()) {
+                try {
+                    name = URLDecoder.decode(m.group(1).trim(), "UTF-8");
+                } catch (UnsupportedEncodingException | IllegalArgumentException ignored) {
+                }
+            }
+            if (name == null) {
+                m = CD.matcher(cd);
+                if (m.find()) name = m.group(1).trim();
+            }
+        }
+        if (name == null) {
+            String p = c.getURL().getPath();
+            if (p.contains("/download") && c.getURL().getHost().contains("google")) return "";
+            name = p.substring(p.lastIndexOf('/') + 1);
+            try {
+                name = URLDecoder.decode(name, "UTF-8");
+            } catch (UnsupportedEncodingException | IllegalArgumentException ignored) {
+            }
+        }
+        name = name.replace('\\', '/');
+        return name.substring(name.lastIndexOf('/') + 1).trim();
+    }
+
+    // ------------------------------------------------------------------ download & unzip
 
     /** Downloads into file.part (resuming), then renames to file. */
     private static void fetch(String url, File file, long size) throws IOException {
@@ -215,7 +347,7 @@ public final class Downloader {
         try (InputStream in = c.getInputStream(); OutputStream out = new FileOutputStream(part, resumed)) {
             int n;
             while ((n = in.read(buf)) > 0) {
-                if (cancel) throw new IOException("Stopped");
+                check();
                 out.write(buf, 0, n);
                 have += n;
                 bytesDone += n;
@@ -224,10 +356,57 @@ public final class Downloader {
             c.disconnect();
         }
         if (size >= 0 && have != size) {
-            throw new IOException(file.getName() + ": got " + have + " of " + size + " bytes. Try again to resume.");
+            throw new IOException(file.getName() + ": got " + have + " of " + size + " bytes. Tap Download to resume.");
         }
         if (file.exists() && !file.delete()) throw new IOException("Cannot replace " + file);
         if (!part.renameTo(file)) throw new IOException("Cannot save " + file);
+    }
+
+    /** Unpacks a zip into the WebKaraoke folder; only entries inside the known sub-folders. */
+    private static void unzip(File zip, File root, String rootPath) throws IOException {
+        byte[] buf = new byte[256 * 1024];
+        int count = 0;
+        try (ZipInputStream in = new ZipInputStream(new java.io.BufferedInputStream(new java.io.FileInputStream(zip), 1 << 16))) {
+            ZipEntry e;
+            while ((e = in.getNextEntry()) != null) {
+                check();
+                String path = e.getName().replace('\\', '/');
+                if (e.isDirectory() || !safePath(path)) continue;
+                File f = new File(root, path);
+                if (!f.getCanonicalPath().startsWith(rootPath + File.separator)) continue;
+                File dir = f.getParentFile();
+                if (dir != null && !dir.isDirectory() && !dir.mkdirs()) throw new IOException("Cannot create " + dir);
+                File part = new File(f.getPath() + ".part");
+                try (OutputStream out = new FileOutputStream(part)) {
+                    int n;
+                    while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+                }
+                if (f.exists()) f.delete();
+                if (!part.renameTo(f)) throw new IOException("Cannot save " + f);
+                count++;
+            }
+        }
+        if (count == 0) throw new IOException(zip.getName() + " has no files in WebKaraoke folders (like bgv/ or songs/).");
+    }
+
+    private static Set<String> readUnpacked(File work) {
+        Set<String> out = new HashSet<>();
+        File f = new File(work, "unpacked.txt");
+        if (!f.isFile()) return out;
+        try {
+            for (String l : new String(Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8).split("\n")) {
+                if (!l.isEmpty()) out.add(l);
+            }
+        } catch (IOException ignored) {
+        }
+        return out;
+    }
+
+    private static void writeUnpacked(File work, Set<String> set) {
+        try {
+            Files.write(new File(work, "unpacked.txt").toPath(), String.join("\n", set).getBytes(StandardCharsets.UTF_8));
+        } catch (IOException ignored) {
+        }
     }
 
     /** Opens a URL, following redirects (also http→https), with an optional resume offset. */
@@ -246,9 +425,17 @@ public final class Downloader {
                 c.disconnect();
                 continue;
             }
-            if (code == 416 && from > 0) { // .part is already complete or stale: start over
+            if (code == 416 && from > 0) {
                 c.disconnect();
                 return open(url, 0);
+            }
+            if (code == 403 || code == 401) {
+                c.disconnect();
+                throw new IOException("Not allowed (" + code + "). In Drive, share the file with \"Anyone with the link\". " + shorten(url));
+            }
+            if (code == 429) {
+                c.disconnect();
+                throw new IOException("The host says too many downloads right now (Drive limit). Try again later.");
             }
             if (code >= 400) {
                 c.disconnect();
@@ -257,7 +444,7 @@ public final class Downloader {
             String type = c.getContentType();
             if (type != null && type.toLowerCase(Locale.ROOT).startsWith("text/html")) {
                 c.disconnect();
-                throw new IOException("Got a web page instead of a file. Is the link shared publicly? " + shorten(url));
+                throw new IOException("Got a web page instead of a file. Is it shared with \"Anyone with the link\"? " + shorten(url));
             }
             return c;
         }
@@ -266,12 +453,12 @@ public final class Downloader {
 
     private static byte[] readAll(HttpURLConnection c) throws IOException {
         try (InputStream in = c.getInputStream()) {
-            java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
             byte[] buf = new byte[65536];
             int n;
             while ((n = in.read(buf)) > 0) {
                 out.write(buf, 0, n);
-                if (out.size() > 32 * 1024 * 1024) throw new IOException("File list too big");
+                if (out.size() > 32 * 1024 * 1024) throw new IOException("List file too big");
             }
             return out.toByteArray();
         } finally {

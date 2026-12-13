@@ -32,21 +32,23 @@ On an Android TV box the app shows up on the TV home screen and can be the scree
 To rebuild after changing the code: `npm run apk`. This needs JDK 17+ and the Android SDK, but not Gradle or internet.
 The signing key is created once in `android/keystore/`. Keep it, because updates to an installed app must be signed with the same key.
 
-## Download files into the app
+## Download files into the app (Google Drive)
 
-The app's **Download files** button fills the WebKaraoke folder from a link you host, so a new phone is ready
-without copying anything by hand.
+The app's **Download files** button fills the WebKaraoke folder from Google Drive, so a new phone is ready
+without your PC.
 
-1. On the PC: `npm run filelist -- "D:\path\to\WebKaraoke"`. This writes `webkaraoke.txt` (the list of files) in that folder.
-2. Upload the folder with its sub-folders and `webkaraoke.txt` to a web host that keeps paths
-   (your own server, Cloudflare R2, a static site…). If your host gives every file its own link (Google Drive,
-   Dropbox), add each link as a third column in `webkaraoke.txt`: `size<TAB>path<TAB>link`. Share links are turned into direct downloads.
-3. In the app: **Download files**, paste the link to `webkaraoke.txt`, tap **Download**.
+1. On the PC: `npm run drive -- "D:\path\to\WebKaraoke"`. This makes a `WebKaraoke-drive` folder next to it with
+   everything to upload: `songs.pack`, `songs.idx`, your soundfonts, and one zip per folder (`songs.zip`, `bgv.zip`, `bgphoto.zip`…).
+   Drive links don't keep folders, so the zips carry them.
+2. Upload those files to Google Drive. Share each with **Anyone with the link** and paste the links into `links.txt` (one per line).
+3. Upload `links.txt` too and share it the same way.
+4. In the app: **Download files**, paste the link to `links.txt` (or all the file links), tap **Download**.
 
-Only missing files download, and a stopped download resumes. To build the link into the app,
-put it in `android/res/values/strings.xml` (`download_source`) and run `npm run apk`.
+Only missing files download, zips already unpacked are skipped, and a stopped download resumes.
+After changing files, run step 1 again and re-upload what changed; new files need their links added to `links.txt`.
+To build the link into the app, put it in `android/res/values/strings.xml` (`download_source`) and run `npm run apk`.
 
-Only host files you have the right to share.
+Only upload files you have the right to share.
 
 ## Your karaoke folder
 
