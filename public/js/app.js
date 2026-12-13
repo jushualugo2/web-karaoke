@@ -99,7 +99,8 @@ function busy(msg) {
 // ================================================================ settings UI
 function applySettings() {
   const r = document.documentElement.style;
-  r.setProperty("--ly-size", `${settings.fontSize}vh`);
+  // height-based, but never so big that a portrait screen fits only a word per row
+  r.setProperty("--ly-size", `min(${settings.fontSize}vh, ${settings.fontSize * 1.1}vw)`);
   r.setProperty("--ly-font", FONTS[settings.font] || FONTS.party);
   r.setProperty("--ly-base", settings.colorBase);
   r.setProperty("--ly-sung", settings.colorSung);
@@ -608,12 +609,17 @@ function bindDrop() {
 }
 
 // ================================================================ song search list
-const narrowList = matchMedia("(max-width: 520px)");
-let ROW_H = narrowList.matches ? 92 : 56;
-narrowList.addEventListener("change", () => { ROW_H = narrowList.matches ? 92 : 56; if (typeof runSearch === "function") runSearch(); });
+
 let results = [];
 let sel = 0;
 const listEl = $("#songList");
+let ROW_H = 56;
+// Rows get a second line for their buttons when the list is narrow (matches the CSS @container rule).
+const rowHeight = () => (listEl.clientWidth && listEl.clientWidth <= 400 ? 92 : 56);
+new ResizeObserver(() => {
+  const h = rowHeight();
+  if (h !== ROW_H) { ROW_H = h; if (typeof runSearch === "function") runSearch(); }
+}).observe(listEl);
 const spacer = $(".vlist-spacer", listEl);
 
 function runSearch() {
@@ -667,8 +673,8 @@ function renderRows(force = false) {
       `<span class="num">${pad(s.number)}</span>` +
       `<div class="meta"><div class="t">${esc(s.title)}</div><div class="a">${esc(s.artist)}</div></div>` +
       (s.kind !== "midi" ? `<span class="kind">${s.kind === "video" ? "video" : "mp3"}</span>` : "") +
-      `<div class="row-btns"><button class="res" data-do="reserve" tabindex="-1" title="Reserve (Enter)">Reserve</button>` +
-      `<button data-do="prio" tabindex="-1" title="Reserve first, before the others (P)">1st Reserve</button>` +
+      `<div class="row-btns"><button class="res" data-do="reserve" tabindex="-1" title="Reserve (Enter)">RES</button>` +
+      `<button data-do="prio" tabindex="-1" title="1st Reserve: before the others (P)">1ST RES</button>` +
       `<button data-do="now" tabindex="-1" title="Play now">▶</button></div></div>`;
   }
   spacer.innerHTML = html;
@@ -1236,6 +1242,15 @@ function bindKeys() {
     document.addEventListener(ev, () => engine.resume(), { passive: true }),
   );
 }
+
+let refitTimer, lastLyricsW = 0;
+new ResizeObserver(([e]) => {
+  const w = Math.round(e.contentRect.width);
+  if (w === lastLyricsW) return;
+  lastLyricsW = w;
+  clearTimeout(refitTimer);
+  refitTimer = setTimeout(() => lyricsView.refit(), 120);
+}).observe($("#lyrics"));
 
 function bindDock() {
   // Tell the CSS how far up the control bar reaches, so bottom lyrics stay above it.

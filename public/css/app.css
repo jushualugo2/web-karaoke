@@ -104,6 +104,8 @@ select, input[type="search"], input[type="text"] {
   position: absolute; left: calc(var(--ly-side) * 1vw); right: calc(var(--ly-side) * 1vw); display: flex; flex-direction: column; gap: calc(var(--ly-size) * var(--ly-gap));
   pointer-events: none;
 }
+/* Portrait: a narrow screen, so the side margin (set for a wide screen) is capped */
+@media (orientation: portrait) { #lyrics { left: min(calc(var(--ly-side) * 1vw), 4vw); right: min(calc(var(--ly-side) * 1vw), 4vw); } }
 #lyrics.pos-bottom { bottom: 9vh; transition: bottom .35s; }
 body:not(.dock-hidden) #lyrics.pos-bottom { bottom: max(calc(9vh + 70px), calc(var(--dock-top, 0px) + 3vh)); }
 #lyrics.pos-center { top: 50%; transform: translateY(-50%); }
@@ -173,6 +175,7 @@ body:not(.dock-hidden) #lyrics.pos-bottom { bottom: max(calc(9vh + 70px), calc(v
   position: fixed; left: 50%; bottom: 14px; transform: translateX(-50%); display: flex; align-items: center; gap: 6px;
   background: rgba(10,14,30,.82); backdrop-filter: blur(14px); border: 1px solid rgba(255,255,255,.08); border-radius: 22px;
   padding: 8px 10px; transition: opacity .35s, transform .35s; z-index: 20; max-width: calc(100vw - 20px);
+  flex-wrap: wrap; justify-content: center; row-gap: 6px; width: max-content;
   box-shadow: 0 10px 40px rgba(0,0,0,.35);
 }
 body.dock-hidden #dock { opacity: 0; transform: translateX(-50%) translateY(30px); pointer-events: none; }
@@ -235,12 +238,13 @@ body.dock-hidden #dock { opacity: 0; transform: translateX(-50%) translateY(30px
   border-bottom: 1px solid rgba(255,255,255,.04); cursor: pointer;
 }
 .vrow:hover { background: rgba(255,255,255,.05); }
-@media (max-width: 520px) {
+.vlist { container-type: inline-size; }
+@media (max-width: 520px) { .list-help { display: none; } }
+@container (max-width: 400px) {
   .vrow { height: 92px; flex-wrap: wrap; align-content: center; row-gap: 6px; column-gap: 10px; padding: 0 10px 0 12px; }
   .vrow .meta { flex: 1; min-width: 0; }
   .vrow .row-btns { flex-basis: 100%; justify-content: flex-end; }
   .vrow .row-btns button { padding: 6px 14px; }
-  .list-help { display: none; }
 }
 .vrow.sel { background: rgba(62,199,255,.16); box-shadow: inset 4px 0 0 var(--accent-2); }
 .vlist:focus-visible .vrow.sel { box-shadow: inset 4px 0 0 var(--focus); background: rgba(255,211,77,.14); }
@@ -250,7 +254,7 @@ body.dock-hidden #dock { opacity: 0; transform: translateX(-50%) translateY(30px
 .meta .t { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
 .meta .a { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--muted); font-size: 13px; }
 .kind { font-size: 11px; color: var(--muted); border: 1px solid var(--line); border-radius: 6px; padding: 1px 6px; text-transform: uppercase; }
-.row-btns { display: flex; gap: 4px; }
+.row-btns { display: flex; gap: 4px; flex-shrink: 0; }
 .row-btns button { padding: 4px 9px; font-size: 13px; border-radius: 8px; }
 .row-btns button.res { background: var(--accent); border-color: transparent; color: #fff; font-weight: 700; }
 
@@ -263,8 +267,11 @@ body.dock-hidden #dock { opacity: 0; transform: translateX(-50%) translateY(30px
 .tabs button { border: 0; background: transparent; padding: 5px 12px; }
 .tabs button[aria-selected="true"] { background: var(--panel-2); }
 
-.remote-box { display: flex; gap: 24px; padding: 24px; align-items: flex-start; flex-wrap: wrap; }
-.remote-box canvas { background: #fff; border-radius: 12px; padding: 0; }
+.remote-box { display: flex; gap: 24px; padding: 24px; align-items: flex-start; flex-wrap: wrap; overflow-y: auto; min-height: 0; }
+.remote-box canvas { background: #fff; border-radius: 12px; padding: 0; width: min(220px, 40vh, 100%); height: auto; aspect-ratio: 1; }
+/* nothing inside a panel may spill out of it */
+.panel { overflow: hidden; }
+.panel > :not(header) { min-height: 0; }
 .remote-box .urls { font-size: 20px; font-weight: 700; color: var(--accent-2); word-break: break-all; }
 
 .settings { overflow-y: auto; padding: 8px 16px 20px; }
@@ -301,7 +308,7 @@ body.dock-hidden #dock { opacity: 0; transform: translateX(-50%) translateY(30px
 }
 @media (max-width: 760px) {
   /* Two tidy rows: menu + playback, then Key / Tempo / Volume + view */
-  #dock { flex-wrap: wrap; justify-content: center; row-gap: 6px; left: 6px; right: 6px; transform: none; bottom: 6px; padding: 6px; max-width: none; }
+  #dock { flex-wrap: wrap; justify-content: center; row-gap: 6px; left: 6px; right: 6px; transform: none; bottom: 6px; padding: 6px; max-width: none; width: auto; }
   body.dock-hidden #dock { transform: translateY(30px); }
   #dock .dock-group + .dock-group { border-left: 0; padding-left: 0; margin-left: 0; }
   #dock .nav { margin-right: 8px; }
@@ -314,6 +321,8 @@ body.dock-hidden #dock { opacity: 0; transform: translateX(-50%) translateY(30px
   #dock .step span { font-size: 8.5px; letter-spacing: .03em; }
   #dock .view { gap: 0; margin-left: 2px; }
   #dock .view button { min-width: 32px; width: 32px; height: 40px; }
+}
+@media (max-width: 760px) and (orientation: portrait), (max-width: 559px) {
   .panel { top: 8px; right: 8px; left: 8px; width: auto; bottom: calc(var(--dock-top, 120px) + 6px); }
   body.dock-hidden .panel { bottom: 8px; }
 }
@@ -335,19 +344,42 @@ body.dock-hidden #dock { opacity: 0; transform: translateX(-50%) translateY(30px
    Narrow/tall screens: the panel takes the top half and the lyrics stay below it. */
 body.dock-hidden .panel { bottom: 16px; }
 #stage > * { transition: right .25s, left .25s, top .25s, bottom .25s, font-size .25s; }
-@media (min-width: 900px) {
-  .panel { width: min(600px, 44vw); }
-  body.panel-open { --stage-right: calc(min(600px, 44vw) + 32px); }
+@media (min-width: 900px), (orientation: landscape) and (min-width: 560px) {
+  .panel { width: var(--panel-w); bottom: calc(var(--dock-top, 84px) + 8px); }
+  body.panel-open { --stage-right: calc(var(--panel-w) + 32px); }
   body.panel-open #lyrics { right: var(--stage-right); left: 2vw; }
-  body.panel-open #lyrics .lyric-line { font-size: calc(var(--ly-size) * .82); }
   body.panel-open #titleCard, body.panel-open #idle { right: var(--stage-right); }
   body.panel-open #countdown { left: calc((100vw - var(--stage-right)) / 2); }
   body.panel-open #numberEntry { right: var(--stage-right); }
   body.panel-open #hudRight { margin-right: calc(var(--stage-right) - 3vw); }
 }
-@media (max-width: 899px) {
+:root { --panel-w: min(520px, 38vw); }
+@media (orientation: landscape) and (max-width: 1100px) { :root { --panel-w: max(330px, 42vw); } }
+@media (max-width: 899px) and (orientation: portrait), (max-width: 559px) {
   body.panel-open .panel { bottom: auto; height: 52vh; }
-  body.panel-open #lyrics.pos-top { top: auto; bottom: calc(9vh + 70px); }
-  body.panel-open.dock-hidden #lyrics.pos-top { bottom: 6vh; }
+  /* lyrics start just under the panel, whatever their usual position */
+  body.panel-open #lyrics.pos-top, body.panel-open #lyrics.pos-center, body.panel-open #lyrics.pos-bottom {
+    top: calc(52vh + 22px); bottom: auto; transform: none; }
   body.panel-open #titleCard, body.panel-open #idle { top: 52vh; }
+}
+
+/* Phones in landscape: short screen, so a slimmer bar */
+@media (orientation: landscape) and (max-height: 500px) {
+  #dock { bottom: 6px; padding: 4px 8px; gap: 4px; border-radius: 18px; }
+  #dock .dock-group + .dock-group { padding-left: 6px; margin-left: 0; }
+  #dock button { height: 40px; min-width: 38px; }
+  #dock .nav button { height: 40px; width: 38px; min-width: 38px; padding: 0; }
+  #dock .nav button span { display: none; }
+  #dock .transport { gap: 4px; }
+  #dock .transport button { width: 36px; min-width: 36px; }
+  #dock button.play { width: 42px; min-width: 42px; height: 42px; }
+  #dock .steps { gap: 4px; }
+  #dock .step button { width: 24px; min-width: 24px; height: 34px; font-size: 18px; }
+  #dock .step button.readout { min-width: 42px; width: auto; padding: 0 3px; }
+  #dock .step b { font-size: 14px; }
+  #dock .step span { font-size: 8.5px; }
+  #dock { max-width: calc(100vw - 12px); }
+  #dock .view button { width: 34px; min-width: 34px; }
+  .panel { top: 8px; }
+  .list-help { display: none; }
 }

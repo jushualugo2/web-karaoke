@@ -212,9 +212,12 @@ export class LyricsView {
     line.syl.forEach((s) => (s._p = undefined)); // new spans: progress must be set again
     // Syllables are grouped into words, so a long line can only break between words.
     let word = null;
+    // Karaoke files put the space between words either after a syllable ("See ") or before the
+    // next one (" our"): both end the current word.
     line.spans = line.syl.map((s) => {
-      const m = /^(.*?)(\s*)$/s.exec(s.text);
-      const text = m[1] || s.text;
+      const m = /^(\s*)(.*?)(\s*)$/s.exec(s.text);
+      const text = m[2] || s.text;
+      if (m[2] && m[1]) { fit.appendChild(document.createTextNode(m[1])); word = null; }
       const span = document.createElement("span");
       span.className = "syl";
       const sung = document.createElement("s");
@@ -223,30 +226,36 @@ export class LyricsView {
       span.appendChild(sung);
       if (!word) { word = document.createElement("span"); word.className = "w"; fit.appendChild(word); }
       word.appendChild(span);
-      if (m[1] && m[2]) { fit.appendChild(document.createTextNode(m[2])); word = null; }
+      if (m[2] && m[3]) { fit.appendChild(document.createTextNode(m[3])); word = null; }
       return span;
     });
     el.style.fontSize = "";
     el.classList.remove("wrap");
     el.replaceChildren(fit);
-    // Lines too wide for the screen: on tall (portrait) screens let them use two rows first,
-    // then shrink the font only as much as still needed.
+    // Lines too wide for the screen keep their size and continue on a second row, so the text
+    // never jumps between sizes. Only a line needing more than two rows (or one huge word) shrinks.
     const cs = getComputedStyle(el);
     const avail = el.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) - 8;
     const w = fit.getBoundingClientRect().width;
     if (!(w > avail && w > 0)) return;
     const base = parseFloat(cs.fontSize);
-    if (innerHeight > innerWidth && avail / w < 0.8) {
+    {
       el.classList.add("wrap");
       let size = base;
-      for (let i = 0; i < 14 && fit.getBoundingClientRect().height > size * 1.2 * 2.3; i++) {
+      // rows used = distinct tops of the syllables (they are inline-blocks)
+      const rows = () => {
+        const tops = line.spans.map((sp) => sp.getBoundingClientRect().top).sort((p, q) => p - q);
+        const gap = size * 0.5; // syllables on one row sit within a fraction of the font size
+        return tops.reduce((n, t, i) => n + (i && t - tops[i - 1] > gap ? 1 : 0), 1);
+      };
+      for (let i = 0; i < 14 && rows() > 2; i++) {
         size *= 0.92;
         el.style.fontSize = `${size}px`;
       }
       // a single long word can still be wider than the screen
       const ww = Math.max(...[...fit.querySelectorAll(".w")].map((x) => x.getBoundingClientRect().width));
       if (ww > avail) el.style.fontSize = `${size * (avail / ww)}px`;
-    } else el.style.fontSize = `${base * (avail / w)}px`;
+    }
   }
 
   update(t) {
