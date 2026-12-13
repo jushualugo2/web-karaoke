@@ -26,6 +26,10 @@ To use a phone as a remote, connect it to the same Wi-Fi and scan the QR code on
 3. Tap **Import zip** and pick your `WebKaraoke.zip` (see below). It adds the **WebKaraoke** folder to internal storage, with your songs and soundfonts.
 4. The app shows an address and QR code. Open the address on the TV browser, or tap **Karaoke screen on this device**.
 
+**Access password:** `npm run access-password` sets a password a fresh install must enter before the app does anything
+(no server, no screens). Only a salted hash goes into the app. Rebuild with `npm run apk` after setting it.
+Phones stay unlocked once the password is entered, also through updates. `npm run access-password -- --off` removes it.
+
 **PIN lock:** tap **Set PIN** (bottom of the app) to make the app ask for a PIN when it opens, and after 30 seconds in the background. It doesn't affect TV screens or remotes. A forgotten PIN can only be cleared by clearing the app's data in Android settings (Settings → Apps → Web Karaoke → Storage).
 
 **Updates:** the app checks GitHub for new releases and shows an **Update** banner. Allow "Install unknown apps" for Web Karaoke the first time.
@@ -41,26 +45,6 @@ The signing key is created once in `android/keystore/`. Keep it, because updates
 1. On the PC: `npm run zip -- "D:\path\to\WebKaraoke"`. This makes `WebKaraoke.zip` next to the folder (base pack, soundfonts, songs, backgrounds).
 2. Get the zip onto the phone any way you like: USB cable, the Google Drive app, Bluetooth, a memory card.
 3. In the app: **Import zip** and pick it. The zip holds the WebKaraoke folder itself, so it lands in internal storage ready to use; files already there are kept.
-
-Or upload `WebKaraoke.zip` to Google Drive, share it with **Anyone with the link**, and paste that one link into **Download files**.
-
-## Download files into the app (Google Drive)
-
-The app's **Download files** button fills the WebKaraoke folder from Google Drive, so a new phone is ready
-without your PC.
-
-1. On the PC: `npm run drive -- "D:\path\to\WebKaraoke"`. This makes a `WebKaraoke-drive` folder next to it with
-   everything to upload: `songs.pack`, `songs.idx`, your soundfonts, and one zip per folder (`songs.zip`, `bgv.zip`, `bgphoto.zip`…).
-   Drive links don't keep folders, so the zips carry them.
-2. Upload those files to Google Drive. Share each with **Anyone with the link** and paste the links into `links.txt` (one per line).
-3. Upload `links.txt` too and share it the same way.
-4. In the app: **Download files**, paste the link to `links.txt` (or all the file links), tap **Download**.
-
-Only missing files download, zips already unpacked are skipped, and a stopped download resumes.
-After changing files, run step 1 again and re-upload what changed; new files need their links added to `links.txt`.
-To build the link into the app, put it in `android/res/values/strings.xml` (`download_source`) and run `npm run apk`.
-
-Only upload files you have the right to share.
 
 ## Your karaoke folder
 

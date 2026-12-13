@@ -104,16 +104,13 @@
   .row input { flex: 1; min-width: 0; font: inherit; font-size: 14px; color: inherit; background: #0a0f22; border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; }
   .row button { border: 1px solid var(--line); background: var(--card2); color: inherit; border-radius: 12px; padding: 0 14px; font: inherit; font-size: 14px; cursor: pointer; }
 
-  #dlBox { margin-top: 8px; padding: 12px; border-radius: 16px; background: #0a0f22; border: 1px solid var(--line); }
-  #dlUrl { width: 100%; box-sizing: border-box; resize: vertical; font: inherit; font-size: 14px; color: inherit; background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; }
-  .dlgo { width: 100%; margin-top: 8px; padding: 12px; border: 0; border-radius: 12px; font: inherit; font-weight: 800; color: #fff; cursor: pointer;
-          background: linear-gradient(90deg, var(--accent), #b44dff); }
-  textarea:focus-visible { outline: 3px solid #ffd34d; outline-offset: 2px; }
+  #impBox { margin-top: 8px; padding: 12px; border-radius: 16px; background: #0a0f22; border: 1px solid var(--line); }
+  #impStop { margin-top: 10px; width: 100%; padding: 10px; border-radius: 12px; border: 1px solid var(--line); background: var(--card2); color: inherit; font: inherit; font-size: 14px; cursor: pointer; }
   .bar { height: 8px; border-radius: 99px; background: var(--card2); overflow: hidden; margin-top: 12px; }
   .bar i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, var(--accent), var(--accent2)); transition: width .4s; }
-  #dlMsg { margin-top: 8px; font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
-  #dlMsg.err { color: var(--warn); }
-  #dlMsg.ok { color: var(--ok); }
+  #impMsg { margin-top: 8px; font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
+  #impMsg.err { color: var(--warn); }
+  #impMsg.ok { color: var(--ok); }
   #upd { display: flex; align-items: center; gap: 12px; padding: 14px 16px; margin-bottom: 14px; border-radius: 18px;
          background: linear-gradient(90deg, rgba(255,79,154,.18), rgba(62,199,255,.18)); border: 1px solid rgba(255,255,255,.12); }
   #upd .txt { flex: 1; min-width: 0; }
@@ -185,12 +182,10 @@
     <button class="item alert" id="create" hidden><i>📦</i><span class="txt"><b>No WebKaraoke folder yet</b><small>Import WebKaraoke.zip to add it</small></span><span class="go">›</span></button>
 
     <button class="item" id="importItem"><i>📦</i><span class="txt"><b>Import zip</b><small id="importSub">Adds the WebKaraoke folder from WebKaraoke.zip</small></span><span class="go">›</span></button>
-    <button class="item" id="dlItem"><i>⬇️</i><span class="txt"><b>Download files</b><small id="dlSub">Songs, soundfonts, backgrounds</small></span><span class="go">›</span></button>
-    <div id="dlBox" hidden>
-      <textarea id="dlUrl" rows="2" placeholder="Paste your Google Drive link to links.txt, or the file links" autocomplete="off" spellcheck="false"></textarea>
-      <button class="dlgo" id="dlGo">Download</button>
-      <div class="bar" id="dlBar" hidden><i></i></div>
-      <div id="dlMsg">Only missing files download. You can leave the app while it runs.</div>
+    <div id="impBox" hidden>
+      <div class="bar" id="impBar"><i></i></div>
+      <div id="impMsg"></div>
+      <button id="impStop" hidden>Stop</button>
     </div>
 
     <button class="item" id="pickFolder"><i>📁</i><span class="txt"><b>Song folder</b><small id="folderName">—</small></span><span class="go">›</span></button>
@@ -322,30 +317,26 @@ $("#rescan").onclick = async (e) => {
 };
 $("#stop").onclick = () => { if (confirm("Stop the karaoke server and close the app?")) A?.stopAndExit(); };
 
-// ---- Download files from a hosted list
-const mb = (b) => b >= 1e9 ? (b / 1e9).toFixed(2) + " GB" : (b / 1e6).toFixed(b < 1e7 ? 1 : 0) + " MB";
-let dlTimer = null;
-function dlShow(st) {
+// ---- Import zip (progress)
+let impTimer = null;
+function impShow(st) {
   const running = st.state === "running";
-  $("#dlGo").textContent = running ? "Stop" : "Download";
-  $("#dlUrl").disabled = running;
-  $("#dlBar").hidden = !running && st.state !== "done";
+  $("#impBox").hidden = st.state === "idle";
   const pct = st.state === "done" ? 100 : st.bytesTotal ? Math.min(100, (st.bytesDone / st.bytesTotal) * 100) : 0;
-  $("#dlBar i").style.width = pct + "%";
-  const msg = $("#dlMsg");
+  $("#impBar i").style.width = pct + "%";
+  $("#impStop").hidden = !running;
+  const msg = $("#impMsg");
   msg.className = st.state === "error" ? "err" : st.state === "done" ? "ok" : "";
-  if (running && st.filesTotal) {
-    msg.textContent = `${st.current || "…"} · file ${Math.min(st.filesDone + 1, st.filesTotal)} of ${st.filesTotal} · ${mb(st.bytesDone)} of ${mb(st.bytesTotal)}`;
-  } else if (st.state !== "idle") msg.textContent = st.message + (st.filesSkipped && st.state === "done" ? ` (${st.filesSkipped} already here)` : "");
-  $("#dlSub").textContent = running ? `Downloading… ${Math.floor(pct)}%` : st.state === "done" ? "Up to date" : "Songs, soundfonts, backgrounds";
+  msg.textContent = running ? `Unpacking… ${Math.floor(pct)}%${st.current ? ` · ${st.current}` : ""}` : st.message;
+  $("#importSub").textContent = running ? `Unpacking… ${Math.floor(pct)}%` : "Adds the WebKaraoke folder from WebKaraoke.zip";
 }
-function dlPoll() {
-  if (!A?.downloadStatus) return;
-  const st = JSON.parse(A.downloadStatus());
-  dlShow(st);
-  if (st.state === "running") dlTimer = setTimeout(dlPoll, 700);
+function impPoll() {
+  if (!A?.importStatus) return;
+  const st = JSON.parse(A.importStatus());
+  impShow(st);
+  if (st.state === "running") impTimer = setTimeout(impPoll, 700);
   else {
-    dlTimer = null;
+    impTimer = null;
     if (st.state === "done") { lastKey = ""; refresh(); countSongs(true); }
   }
 }
@@ -354,26 +345,11 @@ $("#importItem").onclick = () => {
   const r = A.importZip();
   if (r !== "ok") alert(r);
 };
-// The zip was picked: show progress in the download box.
-window.onImportStarted = () => { $("#dlBox").hidden = false; clearTimeout(dlTimer); dlPoll(); };
-$("#dlItem").onclick = () => {
-  const box = $("#dlBox");
-  box.hidden = !box.hidden;
-  if (!box.hidden && !$("#dlUrl").value) $("#dlUrl").value = A?.getDownloadUrl?.() || "";
-  if (!box.hidden) $("#dlUrl").focus();
-};
-$("#dlGo").onclick = () => {
-  if (!A?.startDownload) return;
-  if (JSON.parse(A.downloadStatus()).state === "running") { A.cancelDownload(); return; }
-  const url = $("#dlUrl").value.trim();
-  if (!/https?:\/\//i.test(url)) { $("#dlMsg").className = "err"; $("#dlMsg").textContent = "Paste your Google Drive link (starts with https://)."; return; }
-  const r = A.startDownload(url);
-  if (r !== "ok") { $("#dlMsg").className = "err"; $("#dlMsg").textContent = r; return; }
-  clearTimeout(dlTimer);
-  setTimeout(dlPoll, 300);
-};
-// Download already running (app reopened): show it.
-if (A?.downloadStatus && JSON.parse(A.downloadStatus()).state === "running") { $("#dlBox").hidden = false; dlPoll(); }
+$("#impStop").onclick = () => A?.cancelImport?.();
+// The zip was picked: show progress.
+window.onImportStarted = () => { clearTimeout(impTimer); impPoll(); };
+// Import already running (app reopened): show it.
+if (A?.importStatus && JSON.parse(A.importStatus()).state === "running") impPoll();
 
 // ---- App updates (from GitHub releases)
 let updTimer = null, updManual = false;

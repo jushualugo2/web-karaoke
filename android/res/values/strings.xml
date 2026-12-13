@@ -1,7 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Web Karaoke</string>
-    <!-- Drive link to your links.txt, filled in for the Download button. Empty: the user pastes it. -->
-    <string name="download_source" translatable="false"></string>
     <color name="icon_bg">#0B1030</color>
 </resources>

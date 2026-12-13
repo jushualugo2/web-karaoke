@@ -8,8 +8,8 @@
     "postinstall": "node build.mjs",
     "apk": "node android/build-apk.mjs",
     "pack-songs": "node pack-songs.mjs",
-    "drive": "node make-drive.mjs",
-    "zip": "node make-drive.mjs --one"
+    "zip": "node make-zip.mjs",
+    "access-password": "node make-access.mjs"
   },
   "license": "UNLICENSED",
   "type": "commonjs",

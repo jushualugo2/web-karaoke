@@ -78,8 +78,6 @@ public class MainActivity extends Activity {
                 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 2);
         }
-        KaraokeService.start(this);
-
         web = new WebView(this);
         web.setBackgroundColor(Color.parseColor("#070a14"));
         WebSettings s = web.getSettings();
@@ -117,8 +115,16 @@ public class MainActivity extends Activity {
             }
         });
         setContentView(web);
-        waitForServer();
+        if (Access.isActivated(this)) startApp();
+        else web.loadUrl("file:///android_asset/www/activate.html"); // nothing runs until the access password is entered
         handleInstallStatus(getIntent());
+    }
+
+    /** Starts the server and loads the control page (only once activated). */
+    private void startApp() {
+        KaraokeService.start(this);
+        waitForServer();
+        autoSetup();
     }
 
     private String phoneUrl() {
@@ -171,7 +177,7 @@ public class MainActivity extends Activity {
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         handleInstallStatus(intent);
-        if (!loaded) waitForServer();
+        if (!loaded && Access.isActivated(this)) waitForServer();
     }
 
     @Override
@@ -238,7 +244,7 @@ public class MainActivity extends Activity {
         }
     }
 
-    /** Unpacks the picked zip into the WebKaraoke folder (Downloader shows the progress). */
+    /** Unpacks the picked zip into the WebKaraoke folder (ZipImport shows the progress). */
     private void startImport(final Uri uri) {
         String name = "zip";
         long size = -1;
@@ -254,7 +260,7 @@ public class MainActivity extends Activity {
         KaraokeServer srv = KaraokeService.server;
         File root = srv != null && srv.getSongDir() != null ? srv.getSongDir() : KaraokeService.findSongDir(this);
         final android.content.Context app = getApplicationContext();
-        Downloader.importZip(new Downloader.Source() {
+        ZipImport.start(new ZipImport.Source() {
             @Override
             public java.io.InputStream open() throws java.io.IOException {
                 return app.getContentResolver().openInputStream(uri);
@@ -283,6 +289,7 @@ public class MainActivity extends Activity {
 
     /** First launch: ask for file access. The WebKaraoke folder itself comes from WebKaraoke.zip (Import zip). */
     private void autoSetup() {
+        if (!Access.isActivated(this)) return;
         SharedPreferences p = getSharedPreferences("settings", MODE_PRIVATE);
         if (!hasStorageAccess() && !p.getBoolean("askedStorage", false)) {
             p.edit().putBoolean("askedStorage", true).apply();
@@ -382,117 +389,14 @@ public class MainActivity extends Activity {
             KaraokeService.rescan(MainActivity.this);
         }
 
-        /** The saved download link, or the one built into the app (res/values/strings.xml). */
         @JavascriptInterface
-        public String getDownloadUrl() {
-            String saved = getSharedPreferences("settings", MODE_PRIVATE).getString("downloadUrl", "");
-            return !saved.isEmpty() ? saved : getString(R.string.download_source);
-        }
-
-        /** Downloads the files listed at url into the WebKaraoke folder, in the background. */
-        @JavascriptInterface
-        public String startDownload(String url) {
-            if (!hasStorageAccess()) return "Allow file access first";
-            url = url == null ? "" : url.trim();
-            getSharedPreferences("settings", MODE_PRIVATE).edit().putString("downloadUrl", url).apply();
-            KaraokeServer s = KaraokeService.server;
-            File root = s != null && s.getSongDir() != null ? s.getSongDir() : KaraokeService.findSongDir(MainActivity.this);
-            final android.content.Context app = getApplicationContext();
-            Downloader.start(url, root, new Runnable() {
-                @Override
-                public void run() {
-                    KaraokeService.rescan(app);
-                }
-            });
-            return "ok";
-        }
-
-        /** Lets the user pick a zip (e.g. WebKaraoke.zip) to unpack into the WebKaraoke folder. */
-        @JavascriptInterface
-        public String importZip() {
-            if (!hasStorageAccess()) return "Allow file access first";
-            if (Downloader.isRunning()) return "Wait for the current download to finish";
-            runOnUiThread(new Runnable() {
-                @Override
-                public void run() {
-                    Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
-                    i.addCategory(Intent.CATEGORY_OPENABLE);
-                    i.setType("*/*");
-                    i.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"application/zip", "application/x-zip-compressed", "application/octet-stream"});
-                    try {
-                        startActivityForResult(i, PICK_ZIP);
-                    } catch (Exception e) {
-                        web.evaluateJavascript("alert('This device has no file picker.')", null);
-                    }
-                }
-            });
-            return "ok";
-        }
-
-        // ---- PIN lock
-        @JavascriptInterface
-        public boolean hasPin() {
-            return PinLock.hasPin(MainActivity.this);
+        public String importStatus() {
+            return ZipImport.statusJson();
         }
 
         @JavascriptInterface
-        public boolean isLocked() {
-            return PinLock.isLocked(MainActivity.this);
-        }
-
-        @JavascriptInterface
-        public String unlock(String pin) {
-            return PinLock.unlock(MainActivity.this, pin);
-        }
-
-        @JavascriptInterface
-        public String setPin(String current, String next) {
-            return PinLock.setPin(MainActivity.this, current, next);
-        }
-
-        @JavascriptInterface
-        public String removePin(String current) {
-            return PinLock.removePin(MainActivity.this, current);
-        }
-
-        @JavascriptInterface
-        public void checkUpdate() {
-            Updater.check(appVersion());
-        }
-
-        @JavascriptInterface
-        public String updateStatus() {
-            return Updater.statusJson();
-        }
-
-        /** Downloads and installs the update; first asks to allow installing apps if needed. */
-        @JavascriptInterface
-        public String startUpdate() {
-            if (!getPackageManager().canRequestPackageInstalls()) {
-                runOnUiThread(new Runnable() {
-                    @Override
-                    public void run() {
-                        try {
-                            startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
-                                    Uri.parse("package:" + getPackageName())));
-                        } catch (Exception ignored) {
-                        }
-                    }
-                });
-                return "allow";
-            }
-            Updater.download(MainActivity.this);
-            return "ok";
-        }
-
-        @JavascriptInterface
-        public String downloadStatus() {
-            return Downloader.statusJson();
-        }
-
-        @JavascriptInterface
-        public void cancelDownload() {
-            Downloader.cancel();
+        public void cancelImport() {
+            ZipImport.cancel();
         }
 
         @JavascriptInterface

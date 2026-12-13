@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Web Karaoke</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; color: #eef1fb; font: 16px/1.4 system-ui, Roboto, sans-serif; }
+  html { background: radial-gradient(120% 70% at 50% 0%, #2a1240 0%, #070a14 65%) fixed, #070a14; }
+  main { min-height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: 28px; text-align: center; }
+  .mic { font-size: 56px; }
+  h1 { margin: 0; font-size: 26px; font-weight: 900; }
+  h1 b { background: linear-gradient(90deg, #ff4f9a, #3ec7ff); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  p { margin: 0; color: #8a94b4; max-width: 300px; }
+  form { width: 100%; max-width: 320px; display: flex; flex-direction: column; gap: 10px; margin-top: 10px; }
+  input { width: 100%; font: inherit; font-size: 18px; color: inherit; background: #11182f; border: 1px solid rgba(255,255,255,.1);
+          border-radius: 14px; padding: 14px 16px; text-align: center; }
+  button { border: 0; border-radius: 14px; padding: 14px; font: inherit; font-weight: 800; color: #fff; cursor: pointer;
+           background: linear-gradient(90deg, #ff4f9a, #b44dff); }
+  button:disabled { opacity: .6; }
+  input:focus-visible, button:focus-visible { outline: 3px solid #ffd34d; outline-offset: 2px; }
+  #msg { min-height: 22px; font-size: 14px; color: #ffb84d; }
+  .shake { animation: shake .35s; }
+  @keyframes shake { 25% { transform: translateX(-10px); } 75% { transform: translateX(10px); } }
+</style>
+</head>
+<body>
+<main>
+  <div class="mic">🎤</div>
+  <h1>Web <b>Karaoke</b></h1>
+  <p>This app is private. Ask the owner for the access password.</p>
+  <form id="f" autocomplete="off">
+    <input id="pw" type="password" placeholder="Access password" autocapitalize="off" spellcheck="false" autofocus>
+    <button id="go">Unlock</button>
+    <div id="msg"></div>
+  </form>
+</main>
+<script>
+  const pw = document.getElementById("pw"), go = document.getElementById("go"), msg = document.getElementById("msg");
+  document.getElementById("f").onsubmit = (e) => {
+    e.preventDefault();
+    if (!pw.value || !window.Android) return;
+    go.disabled = true;
+    go.textContent = "Checking…";
+    // Let the button repaint before the (slow on purpose) check runs.
+    setTimeout(() => {
+      const r = Android.activate(pw.value);
+      if (r === "ok") { go.textContent = "Welcome!"; msg.textContent = ""; return; }
+      go.disabled = false;
+      go.textContent = "Unlock";
+      msg.textContent = r.startsWith("wait:") ? `Too many tries. Wait ${r.slice(5)} seconds.` : "That's not the password.";
+      pw.value = "";
+      pw.classList.remove("shake"); void pw.offsetWidth; pw.classList.add("shake");
+      pw.focus();
+    }, 50);
+  };
+</script>
+</body>
+</html>
