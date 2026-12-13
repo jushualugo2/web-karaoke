@@ -64,7 +64,7 @@ function renderState() {
   $("#btnPause").textContent = n && !state.paused ? "⏸" : "▶";
   $("#rowPause").textContent = n && !state.paused ? "⏸ Pause" : "▶ Play";
   $("#outKey").textContent = `${state.key > 0 ? "+" : ""}${state.key ?? 0}`;
-  const mel = state.melody !== false;
+  const mel = state.melody === true;
   $("#btnMelody").textContent = `♪ Melody: ${mel ? "On" : "Off"}`;
   $("#btnMelody").setAttribute("aria-pressed", String(mel));
   $("#btnMelody").classList.toggle("off", !mel);
@@ -223,7 +223,7 @@ function bind() {
     }),
   );
   $("#btnPause").addEventListener("click", () => send({ type: "pause" }));
-  $("#btnMelody").addEventListener("click", () => send({ type: "melody", value: state.melody === false }));
+  $("#btnMelody").addEventListener("click", () => send({ type: "melody", value: state.melody !== true }));
   $("#btnSkip").addEventListener("click", () => send({ type: "skip" }));
 }
 

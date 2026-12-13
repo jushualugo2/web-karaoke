@@ -281,7 +281,7 @@ export class Engine {
     this.midi = null;
     this.mode = null; // "midi" | "media" | null
     this.key = 0;
-    this.melody = true; // play the sung melody (guide)
+    this.melody = false; // play the sung melody (guide)
     this.melodyChannels = []; // where it is in the current song
     this.tempo = 1;
     this.volume = 0.8;

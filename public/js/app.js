@@ -25,7 +25,7 @@ const DEFAULTS = {
   cameraId: "",
   shade: 0.3,
   fontSize: 6,
-  melody: true, // play the sung melody as a guide
+  melodyGuide: false, // play the sung melody as a guide (off: the singer carries the tune)
   font: "party",
   position: "bottom",
   colorBase: "#ffffff",
@@ -68,7 +68,7 @@ saveSettings(); // keep one-time setting changes above
 
 // ================================================================ state
 const engine = new Engine($("#songVideo"));
-engine.melody = settings.melody;
+engine.melody = settings.melodyGuide;
 const bg = new Background();
 const lyricsView = new LyricsView($("#lyrics"), $("#countdown"));
 let lib = null; // scan result
@@ -978,7 +978,7 @@ const actions = {
   restart() {
     if (now) engine.seek(0);
   },
-  melody: () => setMelody(!settings.melody),
+  melody: () => setMelody(!settings.melodyGuide),
   keyDown: () => setKey(engine.key - 1),
   keyUp: () => setKey(engine.key + 1),
   keyReset: () => setKey(0),
@@ -1010,9 +1010,9 @@ function setKey(k) {
   publishState();
 }
 function setMelody(on) {
-  settings.melody = !!on;
+  settings.melodyGuide = !!on;
   saveSettings();
-  engine.setMelody(settings.melody);
+  engine.setMelody(settings.melodyGuide);
   if (now && now.song.kind !== "midi") toast(`Melody ${on ? "on" : "off"} (works on MIDI/KAR songs)`);
   else if (now && !engine.melodyChannels.length) toast(`Melody ${on ? "on" : "off"}. This song has no separate melody part.`);
   else toast(`Melody ${on ? "on" : "off"}`);
@@ -1046,9 +1046,9 @@ function updateHud() {
   const q = $("#hudQueue");
   q.hidden = !queue.length;
   q.textContent = queue.length ? `Next: ${songLabel(queue[0])}${queue.length > 1 ? `  (+${queue.length - 1})` : ""}` : "";
-  $("#melodyIcon").setAttribute("href", settings.melody ? "#i-melody" : "#i-melody-off");
-  $("#melodyBtn").setAttribute("aria-pressed", String(settings.melody));
-  $("#melodyBtn").classList.toggle("off", !settings.melody);
+  $("#melodyIcon").setAttribute("href", settings.melodyGuide ? "#i-melody" : "#i-melody-off");
+  $("#melodyBtn").setAttribute("aria-pressed", String(settings.melodyGuide));
+  $("#melodyBtn").classList.toggle("off", !settings.melodyGuide);
   $("#keyReadout").textContent = `${engine.key > 0 ? "+" : ""}${engine.key}`;
   $("#tempoReadout").textContent = `${Math.round(engine.tempo * 100)}%`;
   $("#volReadout").textContent = Math.round(engine.volume * 100);
@@ -1337,7 +1337,7 @@ function publishState() {
         paused: engine.paused,
         queue: queue.map(lite),
         key: engine.key,
-        melody: settings.melody,
+        melody: settings.melodyGuide,
         tempo: engine.tempo,
         volume: engine.volume,
         songCount: catalogue.length,
@@ -1387,7 +1387,7 @@ function handleCommand(c) {
       setLyricSetting(String(c.key), c.value);
       break;
     case "melody":
-      setMelody(c.value != null ? !!c.value : !settings.melody);
+      setMelody(c.value != null ? !!c.value : !settings.melodyGuide);
       break;
     default:
       if (actions[c.type] && ["pause", "skip", "restart"].includes(c.type)) actions[c.type]();
