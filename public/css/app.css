@@ -73,6 +73,11 @@ select, input[type="search"], input[type="text"] {
 #idleHint { font-size: clamp(16px, 2.6vh, 28px); color: #dfe5ff; max-width: 900px; }
 #idleRemote { display: flex; gap: 16px; align-items: center; text-align: left; background: rgba(0,0,0,.45); padding: 12px 16px; border-radius: 14px; margin-top: 2vh; }
 #idleRemote canvas { background: #fff; border-radius: 8px; width: 110px; height: 110px; }
+#idleRemote > div { min-width: 0; overflow-wrap: anywhere; }
+@media (max-width: 520px) {
+  #idleRemote { flex-direction: column; text-align: center; gap: 10px; max-width: 100%; }
+  #idleRemote canvas { width: 120px; height: 120px; }
+}
 
 #titleCard {
   position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
@@ -171,6 +176,15 @@ body:not(.dock-hidden) #lyrics.pos-bottom { bottom: max(calc(9vh + 70px), calc(v
   box-shadow: 0 10px 40px rgba(0,0,0,.35);
 }
 body.dock-hidden #dock { opacity: 0; transform: translateX(-50%) translateY(30px); pointer-events: none; }
+/* Shown while the bar is hidden: brings it back */
+#dockHandle {
+  position: fixed; right: 14px; bottom: calc(12px + env(safe-area-inset-bottom, 0px)); z-index: 25;
+  display: inline-flex; align-items: center; gap: 6px; padding: 9px 16px; font-size: 14px; font-weight: 600; border-radius: 999px;
+  background: rgba(10,14,30,.75); backdrop-filter: blur(10px); color: var(--text); border: 1px solid rgba(255,255,255,.14);
+  box-shadow: 0 6px 24px rgba(0,0,0,.4); opacity: .7; transition: opacity .2s;
+}
+#dockHandle[hidden] { display: none; }
+#dockHandle:hover, #dockHandle:focus-visible { opacity: 1; }
 .dock-group { display: flex; align-items: center; gap: 2px; }
 .dock-group + .dock-group { border-left: 1px solid rgba(255,255,255,.08); padding-left: 8px; margin-left: 2px; }
 #dock button {
