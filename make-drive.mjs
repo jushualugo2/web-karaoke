@@ -1,9 +1,9 @@
 // Packs a WebKaraoke folder for other phones.
 //
-//   npm run zip -- "D:\SONGHUB\WebKaraoke"
+//   npm run zip -- "D:\Karaoke\WebKaraoke"
 //     One WebKaraoke.zip with everything. On the phone: Import zip (or one Drive link).
 //
-//   npm run drive -- "D:\SONGHUB\WebKaraoke"
+//   npm run drive -- "D:\Karaoke\WebKaraoke"
 //     Separate files for Google Drive, so a change means re-uploading only that part:
 // Makes "<folder>-drive" next to it with:
 //   songs.pack, songs.idx       the base pack (linked, not copied, when on the same drive)

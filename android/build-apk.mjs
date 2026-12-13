@@ -7,8 +7,10 @@ import { randomBytes } from "node:crypto";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const VERSION_CODE = 1;
-const VERSION_NAME = "1.0";
+// Version from package.json ("1.4.0" → code 10400): each release must raise it, for updates.
+const VERSION_NAME = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")).version;
+const [vMaj, vMin, vPat] = VERSION_NAME.split(".").map(Number);
+const VERSION_CODE = vMaj * 10000 + vMin * 100 + vPat;
 const MIN_SDK = 26;
 const TARGET_SDK = 34;
 

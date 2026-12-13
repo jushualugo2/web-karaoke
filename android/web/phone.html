@@ -82,6 +82,15 @@
   #dlMsg { margin-top: 8px; font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
   #dlMsg.err { color: var(--warn); }
   #dlMsg.ok { color: var(--ok); }
+  #upd { display: flex; align-items: center; gap: 12px; padding: 14px 16px; margin-bottom: 14px; border-radius: 18px;
+         background: linear-gradient(90deg, rgba(255,79,154,.18), rgba(62,199,255,.18)); border: 1px solid rgba(255,255,255,.12); }
+  #upd .txt { flex: 1; min-width: 0; }
+  #upd b { display: block; font-size: 15px; }
+  #upd small { display: block; color: var(--muted); font-size: 13px; }
+  #upd button { border: 0; border-radius: 12px; padding: 10px 16px; font: inherit; font-weight: 800; color: #fff; cursor: pointer;
+                background: linear-gradient(90deg, var(--accent), #b44dff); }
+  #upd button:disabled { opacity: .5; }
+  .linkbtn { border: 0; background: none; color: var(--accent2); font: inherit; font-size: 12px; cursor: pointer; padding: 4px; }
   footer { display: flex; flex-direction: column; align-items: center; gap: 10px; color: var(--muted); font-size: 12px; padding: 6px 0; }
   .stop { border: 1px solid rgba(255,107,107,.35); background: rgba(255,107,107,.1); color: #ff8a8a; font: inherit; font-weight: 700;
           font-size: 15px; cursor: pointer; padding: 12px 28px; border-radius: 999px; min-width: 200px; }
@@ -107,6 +116,8 @@
     </div>
     <div class="hint warn" id="noNet" hidden>Connect to Wi-Fi or turn on the hotspot so a TV can join.</div>
   </div>
+
+  <div id="upd" hidden><i style="font-style:normal;font-size:24px">🚀</i><span class="txt"><b id="updTitle">Update available</b><small id="updSub"></small></span><button id="updGo">Update</button></div>
 
   <div class="actions">
     <button class="tile sing" id="openScreen"><i>📺</i>Sing here</button>
@@ -146,7 +157,7 @@
 
   <footer>
     <button class="stop" id="stop">Stop &amp; exit</button>
-    <span id="ver"></span>
+    <span><span id="ver"></span> · <button class="linkbtn" id="updCheck">Check for updates</button></span>
   </footer>
 
 <script type="module">
@@ -315,7 +326,44 @@ $("#dlGo").onclick = () => {
 // Download already running (app reopened): show it.
 if (A?.downloadStatus && JSON.parse(A.downloadStatus()).state === "running") { $("#dlBox").hidden = false; dlPoll(); }
 
-window.onAndroidResume = () => { A?.rescan(); lastKey = ""; refresh(); };
+// ---- App updates (from GitHub releases)
+let updTimer = null, updManual = false;
+function updShow() {
+  if (!A?.updateStatus) return;
+  const u = JSON.parse(A.updateStatus());
+  const box = $("#upd"), go = $("#updGo"), sub = $("#updSub");
+  const show = ["available", "downloading", "installing"].includes(u.state) || (updManual && ["none", "error"].includes(u.state));
+  box.hidden = !show;
+  $("#updCheck").textContent = u.state === "checking" ? "Checking…" : "Check for updates";
+  go.hidden = !["available", "downloading", "installing"].includes(u.state);
+  go.disabled = u.state !== "available";
+  $("#updTitle").textContent = u.state === "none" ? "You're up to date" : u.state === "error" ? "Update" : `Version ${u.latest} is ready`;
+  sub.textContent = u.state === "downloading" ? `Downloading… ${u.size ? Math.floor((u.done / u.size) * 100) : 0}%`
+    : u.state === "available" ? `${(u.size / 1e6).toFixed(1)} MB · takes a few seconds`
+    : u.message;
+  if (["checking", "downloading", "installing"].includes(u.state)) updTimer = setTimeout(updShow, 600);
+  else updTimer = null;
+}
+function updCheck(manual) {
+  if (!A?.checkUpdate) return;
+  updManual = manual;
+  localStorage.setItem("updChecked", Date.now());
+  A.checkUpdate();
+  clearTimeout(updTimer);
+  setTimeout(updShow, 300);
+}
+$("#updCheck").onclick = () => updCheck(true);
+$("#updGo").onclick = () => {
+  const r = A?.startUpdate?.();
+  if (r === "allow") { $("#updSub").textContent = "Allow “Install unknown apps” for Web Karaoke, then tap Update again."; return; }
+  clearTimeout(updTimer);
+  setTimeout(updShow, 300);
+};
+// Check by itself when the app opens, at most every 6 hours.
+if (Date.now() - Number(localStorage.getItem("updChecked") || 0) > 6 * 3600e3) updCheck(false);
+else updShow();
+
+window.onAndroidResume = () => { updShow(); A?.rescan(); lastKey = ""; refresh(); };
 refresh();
 setInterval(refresh, 3000);
 $("#openScreen").focus();

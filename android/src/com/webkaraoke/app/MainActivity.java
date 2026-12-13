@@ -118,6 +118,7 @@ public class MainActivity extends Activity {
         });
         setContentView(web);
         waitForServer();
+        handleInstallStatus(getIntent());
     }
 
     /** Loads the control page as soon as the server is listening. */
@@ -149,6 +150,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
+        handleInstallStatus(intent);
         if (!loaded) waitForServer();
     }
 
@@ -182,6 +184,33 @@ public class MainActivity extends Activity {
                 | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY | View.SYSTEM_UI_FLAG_LAYOUT_STABLE
                 | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
                 : View.SYSTEM_UI_FLAG_VISIBLE);
+    }
+
+    /** Android's installer reports back here: show its confirm screen, or pass on the result. */
+    private void handleInstallStatus(Intent intent) {
+        if (intent == null || !Updater.ACTION_STATUS.equals(intent.getAction())) return;
+        int status = intent.getIntExtra(android.content.pm.PackageInstaller.EXTRA_STATUS, -999);
+        if (status == android.content.pm.PackageInstaller.STATUS_PENDING_USER_ACTION) {
+            Intent confirm = intent.getParcelableExtra(Intent.EXTRA_INTENT);
+            if (confirm != null) {
+                try {
+                    startActivity(confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                } catch (Exception e) {
+                    Updater.installResult(-1, "could not open the installer");
+                }
+            }
+        } else {
+            Updater.installResult(status, intent.getStringExtra(android.content.pm.PackageInstaller.EXTRA_STATUS_MESSAGE));
+        }
+        setIntent(new Intent(this, MainActivity.class));
+    }
+
+    private String appVersion() {
+        try {
+            return getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+        } catch (Exception e) {
+            return "0";
+        }
     }
 
     /** Unpacks the picked zip into the WebKaraoke folder (Downloader shows the progress). */
@@ -372,6 +401,36 @@ public class MainActivity extends Activity {
                     }
                 }
             });
+            return "ok";
+        }
+
+        @JavascriptInterface
+        public void checkUpdate() {
+            Updater.check(appVersion());
+        }
+
+        @JavascriptInterface
+        public String updateStatus() {
+            return Updater.statusJson();
+        }
+
+        /** Downloads and installs the update; first asks to allow installing apps if needed. */
+        @JavascriptInterface
+        public String startUpdate() {
+            if (!getPackageManager().canRequestPackageInstalls()) {
+                runOnUiThread(new Runnable() {
+                    @Override
+                    public void run() {
+                        try {
+                            startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                                    Uri.parse("package:" + getPackageName())));
+                        } catch (Exception ignored) {
+                        }
+                    }
+                });
+                return "allow";
+            }
+            Updater.download(MainActivity.this);
             return "ok";
         }
 
