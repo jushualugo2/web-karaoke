@@ -1,5 +1,5 @@
 import { qrcode } from "../vendor/libs.js";
-import { Engine, autoQuality } from "./engine.js";
+import { Engine, autoQuality, cpuBench } from "./engine.js";
 import { Background, LyricsView } from "./stage.js";
 import { lyricsFromMidi, lyricsFromLrc } from "./lyrics.js";
 import {
@@ -1309,6 +1309,12 @@ function publishState() {
         volume: engine.volume,
         songCount: catalogue.length,
         lyrics: lyricSettings(),
+        sound: {
+          quality: engine.qualityUsed,
+          speedMs: Math.round(cpuBench() * 100) / 100,
+          dropReports: !!engine.ctx?.playbackStats,
+          drops: engine.ctx?.playbackStats?.underrunEvents ?? null,
+        },
       }),
     }).catch(() => {});
   }, 120);

@@ -45,7 +45,7 @@ export function cpuBench() {
   return benchMs;
 }
 
-const BALANCED_ABOVE = 2.5, LIGHT_ABOVE = 6; // ms; set from measurements
+const BALANCED_ABOVE = 12, LIGHT_ABOVE = 25; // ms. PC 1.2, Infinix X6525B (MT6765) 10.2: plays Best cleanly since the warm-up fix
 
 const LEVELS = ["best", "balanced", "light"];
 // Steps down learned on this device when the sound kept dropping (see Engine._watchDrops).
