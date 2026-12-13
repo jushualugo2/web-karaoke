@@ -1,0 +1,1383 @@
+import { qrcode } from "../vendor/libs.js";
+import { Engine, autoQuality } from "./engine.js";
+import { Background, LyricsView } from "./stage.js";
+import { lyricsFromMidi, lyricsFromLrc } from "./lyrics.js";
+import {
+  supportsFolderAccess, rememberedFolder, requestPermission, pickFolder,
+  scanHandle, scanFileList, scanServer, buildCatalogue, isVideo, rememberHandle, kvGet, kvSet, loadServerPack, loadLocalPack,
+} from "./library.js";
+
+const $ = (s, root = document) => root.querySelector(s);
+const $$ = (s, root = document) => [...root.querySelectorAll(s)];
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+let padWidth = 5; // grows to the longest song number (6 digits for 100k-song packs)
+const pad = (n) => String(n).padStart(padWidth, "0");
+const norm = (s) => String(s).toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "");
+
+// ================================================================ settings
+const DEFAULTS = {
+  nameOrder: "title-artist",
+  soundfont: "",
+  bgMode: "scene",
+  scene: "stage", // built-in animated background, or "mix"
+  bgCategory: "",
+  photoSec: 8,
+  cameraId: "",
+  shade: 0.3,
+  fontSize: 6,
+  font: "party",
+  position: "bottom",
+  colorBase: "#ffffff",
+  colorSung: "#3ec7ff",
+  outline: 3,
+  quality: "auto", // sound quality: auto | best | balanced | light
+  lineGap: 0.35, // space between the two lyric lines, in line heights
+  lineAlign: "stagger", // stagger | center | left
+  sideMargin: 10, // % of screen width kept free on each side
+  bold: true,
+  upper: false,
+  titleCard: true,
+  countdown: true,
+  resetKey: true,
+  dockHidden: false, // control bar hidden with its Hide button
+  volume: 0.8,
+};
+const FONTS = {
+  party: '"Baloo 2", "Segoe UI", Roboto, sans-serif',
+  bubbly: '"Fredoka", "Segoe UI", Roboto, sans-serif',
+  poster: '"Lilita One", "Segoe UI", Roboto, sans-serif',
+  friendly: '"Nunito", "Segoe UI", Roboto, sans-serif',
+  clean: '"Poppins", "Segoe UI", Roboto, sans-serif',
+  sans: 'system-ui, "Segoe UI", Roboto, Arial, sans-serif',
+  serif: 'Georgia, "Times New Roman", serif',
+  condensed: '"Arial Narrow", "Roboto Condensed", "Segoe UI", sans-serif',
+};
+const settings = { ...DEFAULTS, ...JSON.parse(localStorage.getItem("wk-settings") || "{}") };
+// Fonts and backgrounds added in v2: move older settings onto the new defaults once.
+if (!settings.v2) {
+  settings.v2 = true;
+  if (["sans", "rounded", "mono"].includes(settings.font)) settings.font = settings.font === "rounded" ? "bubbly" : "party";
+}
+const saveSettings = () => localStorage.setItem("wk-settings", JSON.stringify(settings));
+
+// ================================================================ state
+const engine = new Engine($("#songVideo"));
+const bg = new Background();
+const lyricsView = new LyricsView($("#lyrics"), $("#countdown"));
+let lib = null; // scan result
+let catalogue = []; // numbered songs
+let byNumber = new Map();
+const queue = [];
+let now = null; // { song, lyrics, startedAt }
+let mediaUrl = null;
+let playToken = 0;
+let fullscreenOn = !!window.Android; // the Android app opens the screen full screen
+
+bg.onError = (m) => toast(m, true);
+engine.setVolume(settings.volume);
+
+// ================================================================ toast / busy
+let toastTimer;
+function toast(msg, isError = false) {
+  const el = $("#toast");
+  el.textContent = msg;
+  el.classList.toggle("error", isError);
+  el.classList.add("show");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.remove("show"), isError ? 5000 : 2800);
+}
+function busy(msg) {
+  $("#busy").hidden = !msg;
+  if (msg) $("#busy span").textContent = msg;
+}
+
+// ================================================================ settings UI
+function applySettings() {
+  const r = document.documentElement.style;
+  r.setProperty("--ly-size", `${settings.fontSize}vh`);
+  r.setProperty("--ly-font", FONTS[settings.font] || FONTS.party);
+  r.setProperty("--ly-base", settings.colorBase);
+  r.setProperty("--ly-sung", settings.colorSung);
+  r.setProperty("--ly-outline", `${settings.outline}px`);
+  r.setProperty("--ly-gap", settings.lineGap);
+  engine.setQuality(settings.quality);
+  const qName = settings.quality === "auto" ? autoQuality() : settings.quality;
+  $("#qualityValue").textContent = settings.quality === "auto" ? `now: ${qName}` : "";
+  bg.scenes.light = qName === "light"; // lighter background animation too
+  r.setProperty("--ly-side", settings.sideMargin);
+  $("#lyricPreview").className = `lyric-preview align-${settings.lineAlign}`;
+  r.setProperty("--ly-weight", settings.bold ? 800 : 500);
+  r.setProperty("--shade", settings.shade);
+  const lyr = $("#lyrics");
+  lyr.className = `pos-${settings.position} align-${settings.lineAlign}`;
+  document.body.classList.toggle("ly-top", settings.position === "top");
+  lyricsView.setUppercase(settings.upper);
+  $$(".lyric-preview .lyric-line").forEach((l) => l.classList.toggle("upper", settings.upper));
+  lyricsView.countdownEnabled = settings.countdown;
+  $("#rowBgCat").hidden = settings.bgMode !== "video";
+  $("#rowScene").hidden = settings.bgMode !== "scene";
+  $("#rowPhotoSec").hidden = settings.bgMode !== "photo";
+  $("#rowCamera").hidden = settings.bgMode !== "camera";
+  applyBackground();
+}
+
+function applyBackground() {
+  if (!lib) return bg.configure({ mode: settings.bgMode, scene: settings.scene, cameraId: settings.cameraId, photoSec: settings.photoSec });
+  let videos = [];
+  if (settings.bgCategory && lib.bgv.has(settings.bgCategory)) videos = lib.bgv.get(settings.bgCategory);
+  else videos = [...lib.bgv.values()].flat();
+  if (bg._videoKey !== `${settings.bgCategory}|${videos.length}`) {
+    bg._videoKey = `${settings.bgCategory}|${videos.length}`;
+    bg._videoList = videos;
+  }
+  bg.configure({
+    mode: settings.bgMode,
+    videos: bg._videoList,
+    photos: lib.photos,
+    photoSec: Number(settings.photoSec),
+    cameraId: settings.cameraId,
+    scene: settings.scene,
+  });
+}
+
+function bindSettings() {
+  const bind = (id, key, { type = "value", num = false, after } = {}) => {
+    const el = $(id);
+    el[type === "checked" ? "checked" : "value"] = settings[key];
+    el.addEventListener(type === "checked" ? "change" : "input", () => {
+      let v = type === "checked" ? el.checked : el.value;
+      if (num) v = Number(v);
+      settings[key] = v;
+      saveSettings();
+      applySettings();
+      after?.(v);
+    });
+  };
+  bind("#setNameOrder", "nameOrder", { after: () => lib && buildLibrary() });
+  bind("#setScene", "scene");
+  bind("#setBgMode", "bgMode", { after: (v) => v === "camera" && listCameras() });
+  bind("#setBgCategory", "bgCategory");
+  bind("#setPhotoSec", "photoSec", { num: true, after: () => { bg.mode = ""; applyBackground(); } });
+  bind("#setCamera", "cameraId");
+  bind("#setShade", "shade", { num: true });
+  bind("#setFontSize", "fontSize", { num: true });
+  bind("#setFont", "font");
+  bind("#setPosition", "position");
+  bind("#setColorBase", "colorBase");
+  bind("#setColorSung", "colorSung");
+  bind("#setOutline", "outline", { num: true });
+  bind("#setQuality", "quality");
+  bind("#setLineGap", "lineGap", { num: true, after: (v) => ($("#lineGapValue").textContent = gapLabel(v)) });
+  $("#lineGapValue").textContent = gapLabel(settings.lineGap);
+  bind("#setLineAlign", "lineAlign", { after: () => lyricsView.refit() });
+  bind("#setSide", "sideMargin", { num: true, after: (v) => { $("#sideValue").textContent = `${v}%`; lyricsView.refit(); } });
+  $("#sideValue").textContent = `${settings.sideMargin}%`;
+  bind("#setBold", "bold", { type: "checked" });
+  bind("#setUpper", "upper", { type: "checked" });
+  bind("#setTitleCard", "titleCard", { type: "checked" });
+  bind("#setCountdown", "countdown", { type: "checked" });
+  bind("#setResetKey", "resetKey", { type: "checked" });
+
+  $("#setSoundfont").addEventListener("change", async (e) => {
+    const entry = lib?.soundfonts.find((s) => s.path === e.target.value);
+    if (!entry) return;
+    settings.soundfont = entry.path;
+    saveSettings();
+    await loadSoundfontEntry(entry);
+  });
+  $("#setSoundfontFile").addEventListener("change", async (e) => {
+    const f = e.target.files[0];
+    if (!f) return;
+    await loadSoundfontFile(f, f.name);
+  });
+  $("#setPickFolder").addEventListener("click", chooseFolder);
+  $("#setRescan").addEventListener("click", () => rescan());
+
+  // Lyric preview: two lines, so size and line spacing both show.
+  const [first, second] = $$(".lyric-preview .lyric-line");
+  first.innerHTML = ["Sing ", "a", "long ", "with ", "me"]
+    .map((w, i) => `<span class="syl" style="--p:${i < 2 ? 100 : i === 2 ? 55 : 0}%">${w}<s>${w}</s></span>`)
+    .join("");
+  second.innerHTML = ["Next ", "line ", "here"].map((w) => `<span class="syl">${w}<s>${w}</s></span>`).join("");
+}
+
+function gapLabel(v) {
+  return v <= 0.1 ? "Tight" : v <= 0.5 ? "Normal" : v <= 1 ? "Wide" : "Extra wide";
+}
+
+async function listCameras() {
+  try {
+    const devs = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === "videoinput");
+    const sel = $("#setCamera");
+    sel.innerHTML = '<option value="">Default</option>' +
+      devs.map((d, i) => `<option value="${esc(d.deviceId)}">${esc(d.label || `Camera ${i + 1}`)}</option>`).join("");
+    sel.value = settings.cameraId;
+  } catch { /* no permission yet */ }
+}
+
+// ================================================================ folder / library
+async function chooseFolder() {
+  if (!supportsFolderAccess) {
+    $("#setupFallback input").click();
+    return;
+  }
+  try {
+    const handle = await pickFolder();
+    await loadFromHandle(handle);
+  } catch (e) {
+    if (e.name !== "AbortError") toast(`Could not open folder: ${e.message}`, true);
+  }
+}
+
+let currentHandle = null;
+async function loadFromHandle(handle) {
+  currentHandle = handle;
+  busy("Reading your karaoke folder…");
+  try {
+    lib = await scanHandle(handle);
+    await afterScan();
+  } finally {
+    busy(null);
+  }
+}
+
+async function loadFromServer(rescanFolder = false) {
+  busy("Reading the song folder on the server…");
+  try {
+    const found = await scanServer(rescanFolder);
+    if (!found) return false;
+    currentHandle = null;
+    lib = found;
+    await afterScan();
+    return true;
+  } finally {
+    busy(null);
+  }
+}
+
+async function rescan() {
+  if (lib?.server) return loadFromServer(true);
+  if (currentHandle) return loadFromHandle(currentHandle);
+  toast("Choose the folder again to rescan.");
+  chooseFolder();
+}
+
+async function afterScan() {
+  $("#setup").hidden = true;
+  bg.reset();
+  // Base song pack (base/songs.idx + songs.pack), if the folder has one.
+  lib.base = null;
+  try {
+    busy("Loading the base song list…");
+    lib.base = lib.server ? await loadServerPack() : await loadLocalPack(lib.localPack);
+  } catch (e) {
+    toast(`Could not read the base songs: ${e.message}`, true);
+  } finally {
+    busy(null);
+  }
+  buildLibrary();
+  const s = lib;
+  folderStats();
+
+  updateSoundfontList();
+
+  // Background categories
+  const cats = [...s.bgv.keys()];
+  $("#setBgCategory").innerHTML = '<option value="">All categories</option>' +
+    cats.map((c) => `<option value="${esc(c)}">${esc(c)}</option>`).join("");
+  $("#setBgCategory").value = cats.includes(settings.bgCategory) ? settings.bgCategory : "";
+
+  // Countdown images
+  lyricsView.countdownImages = [];
+  for (const e of s.countdown) lyricsView.countdownImages.push(e.url || URL.createObjectURL(await e.file()));
+
+  applySettings();
+  renderMedia();
+  publishLibrary();
+  updateIdle();
+  toast(`Loaded ${catalogue.length.toLocaleString()} songs`);
+}
+
+function folderStats() {
+  const s = lib;
+  $("#setFolderName").textContent = s.server ? `${s.name} (on the server)` : s.name;
+  $("#setFolderStats").textContent =
+    `${catalogue.length.toLocaleString()} songs${s.base ? ` (${s.base.length.toLocaleString()} base)` : ""} · ${s.soundfonts.length} soundfonts · ` +
+    `${[...s.bgv.values()].flat().length} background videos · ${s.photos.length} photos · ${s.videos.length} videos · ${s.mp3s.length} music files`;
+}
+
+function updateSoundfontList() {
+  const s = lib;
+  $("#setSoundfont").innerHTML = s.soundfonts.length
+    ? s.soundfonts.map((f) => `<option value="${esc(f.path)}">${esc(f.name)}</option>`).join("")
+    : '<option value="">(none in sound/ folder)</option>';
+  const sf = s.soundfonts.find((f) => f.path === settings.soundfont) || s.soundfonts[0];
+  if (sf) {
+    $("#setSoundfont").value = sf.path;
+    if (engine.soundfontName !== sf.path && !(soundfontLoading && soundfontLoadingPath === sf.path)) loadSoundfontEntry(sf);
+  } else if (!engine.hasSoundfont) {
+    $("#setSoundfontStatus").textContent = "No soundfont loaded. MIDI/KAR songs need an .sf2 file in the sound/ folder.";
+  }
+}
+
+/** Files changed on the server (new songs, soundfonts…): update quietly, without stopping the song. */
+let refreshing = false;
+async function refreshLibrary() {
+  if (!lib?.server || refreshing) return;
+  refreshing = true;
+  try {
+    const found = await scanServer(false);
+    if (!found) return;
+    const base = (await loadServerPack().catch(() => null)) || null;
+    const bgKey = (l) => `${[...l.bgv.values()].flat().length}|${l.photos.length}`;
+    const bgChanged = bgKey(found) !== bgKey(lib);
+    const before = catalogue.length;
+    found.base = base;
+    lib = found;
+    buildLibrary();
+    folderStats();
+    updateSoundfontList();
+    renderMedia();
+    if (bgChanged) {
+      const cats = [...lib.bgv.keys()];
+      $("#setBgCategory").innerHTML = '<option value="">All categories</option>' + cats.map((c) => `<option value="${esc(c)}">${esc(c)}</option>`).join("");
+      $("#setBgCategory").value = cats.includes(settings.bgCategory) ? settings.bgCategory : "";
+      applyBackground();
+    }
+    publishLibrary();
+    const diff = catalogue.length - before;
+    toast(diff ? `Library updated: ${diff > 0 ? "+" : ""}${diff} songs` : "Library updated");
+  } finally {
+    refreshing = false;
+  }
+}
+
+function buildLibrary() {
+  catalogue = buildCatalogue(lib.songs, settings.nameOrder, lib.base || []);
+  byNumber = new Map(catalogue.map((s) => [s.number, s]));
+  padWidth = Math.max(5, lib.base?.digits || 0, String(catalogue.length ? catalogue[catalogue.length - 1].number : 0).length);
+  runSearch();
+}
+
+let soundfontLoading = null; // promise while a soundfont is downloading/loading
+let soundfontLoadingPath = null;
+function loadSoundfontEntry(entry) {
+  const p = loadSoundfontEntryNow(entry).finally(() => {
+    if (soundfontLoading === p) soundfontLoading = soundfontLoadingPath = null;
+  });
+  soundfontLoading = p;
+  soundfontLoadingPath = entry.path;
+  return p;
+}
+
+// Soundfonts saved in this browser: the most recent ones, up to SF_CACHE_MB in total.
+const SF_CACHE_MB = 400;
+async function saveSoundfontCache(path, key, buffer) {
+  try {
+    kvSet("soundfont", null).catch(() => {}); // single-copy cache of older versions
+    let list = (await kvGet("sf-list").catch(() => null)) || [];
+    list = list.filter((x) => x.path !== path);
+    list.unshift({ path, size: buffer.byteLength });
+    let total = 0;
+    const keep = [];
+    for (const x of list) {
+      total += x.size;
+      if (keep.length && total > SF_CACHE_MB * 1048576) await kvSet(`sf:${x.path}`, null).catch(() => {});
+      else keep.push(x);
+    }
+    await kvSet("sf-list", keep);
+    await kvSet(`sf:${path}`, { key, buffer });
+  } catch { /* storage full: just not saved */ }
+}
+async function touchSoundfontCache(path, size) {
+  const list = ((await kvGet("sf-list").catch(() => null)) || []).filter((x) => x.path !== path);
+  list.unshift({ path, size });
+  kvSet("sf-list", list).catch(() => {});
+}
+
+/** Downloads with progress; returns an ArrayBuffer. */
+async function download(url, onProgress) {
+  const r = await fetch(url);
+  if (!r.ok) throw new Error(`Download failed (${r.status})`);
+  const total = Number(r.headers.get("content-length")) || 0;
+  const reader = r.body.getReader();
+  const chunks = [];
+  let got = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    chunks.push(value);
+    got += value.length;
+    onProgress(got, total);
+  }
+  const out = new Uint8Array(got);
+  let off = 0;
+  for (const c of chunks) out.set(c, off), (off += c.length);
+  return out.buffer;
+}
+
+async function loadSoundfontEntryNow(entry) {
+  const status = $("#setSoundfontStatus");
+  if (!entry.url) return loadSoundfontFile(await entry.file(), entry.path);
+
+  // The server is this same device (the phone's own screen): read it straight from
+  // storage, no Wi-Fi involved and no second copy in the browser.
+  const sameDevice = ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname);
+  const mb = (entry.size / 1048576).toFixed(0);
+  if (sameDevice) {
+    let buffer;
+    try {
+      buffer = await download(entry.url, (got, total) => {
+        const pct = Math.min(100, Math.floor((got / (total || entry.size || 1)) * 100));
+        status.textContent = `Loading ${entry.name} from this device… ${pct}% of ${mb} MB`;
+      });
+    } catch (e) {
+      status.textContent = `Could not read ${entry.name}: ${e.message}`;
+      toast(`Soundfont error: ${e.message}`, true);
+      return;
+    }
+    kvSet("soundfont", null).catch(() => {}); // drop a copy an older version saved
+    return loadSoundfontBuffer(buffer, entry.name, entry.path);
+  }
+
+  // From another device (e.g. the phone, seen from a TV): use the copy saved in this
+  // browser if it is the same file, so a soundfont crosses the Wi-Fi only once.
+  const key = `${entry.path}|${entry.size}`;
+  let buffer = null;
+  try {
+    const cached = await kvGet(`sf:${entry.path}`);
+    if (cached?.key === key && cached.buffer?.byteLength) buffer = cached.buffer;
+  } catch { /* no cache */ }
+  if (buffer) touchSoundfontCache(entry.path, buffer.byteLength);
+  if (!buffer) {
+    try {
+      buffer = await download(entry.url, (got, total) => {
+        const pct = Math.min(100, Math.floor((got / (total || entry.size || 1)) * 100));
+        status.textContent = `Downloading ${entry.name} from the server over Wi-Fi… ${pct}% of ${mb} MB (only the first time)`;
+      });
+    } catch (e) {
+      status.textContent = `Could not download ${entry.name}: ${e.message}`;
+      toast(`Soundfont error: ${e.message}`, true);
+      return;
+    }
+    status.textContent = `Saving ${entry.name} in this browser…`;
+    // Saved before loading: the synth may take over (detach) the buffer.
+    status.textContent = `Saving ${entry.name} in this browser…`;
+    await saveSoundfontCache(entry.path, key, buffer);
+  }
+  await loadSoundfontBuffer(buffer, entry.name, entry.path);
+}
+
+async function loadSoundfontFile(file, name) {
+  await loadSoundfontBuffer(await file.arrayBuffer(), file.name, name);
+}
+
+async function loadSoundfontBuffer(buffer, label, name) {
+  const status = $("#setSoundfontStatus");
+  status.textContent = `Loading ${label} (${(buffer.byteLength / 1048576).toFixed(1)} MB)…`;
+  try {
+    await engine.loadSoundfont(buffer, name);
+    status.textContent = `Using ${label}`;
+  } catch (e) {
+    status.textContent = `Could not load ${label}: ${e.message}`;
+    toast(`Soundfont error: ${e.message}`, true);
+  }
+}
+
+async function initFolder() {
+  bindSetup();
+  // A server with its own song folder (e.g. a phone) wins over a local folder.
+  if (await loadFromServer().catch(() => false)) return;
+  if (window.Android) {
+    // Inside the Android app the songs come from the phone's WebKaraoke folder.
+    $(".setup-card p").textContent = "No songs found on this device yet.";
+    $(".setup-actions").innerHTML = '<button class="primary" onclick="history.back()">Set up the song folder</button>';
+    $("#setupNote").textContent = "Go back, allow file access, and put your songs in the WebKaraoke folder.";
+    $("#setup").hidden = false;
+    return;
+  }
+  if (!supportsFolderAccess) {
+    $("#setupPick").hidden = true;
+    $("#setupFallback").hidden = false;
+    $("#setupNote").textContent = "This browser can't remember folders, so you'll choose it each visit. Chrome or Edge remember it.";
+    $("#setup").hidden = false;
+    return;
+  }
+  const saved = await rememberedFolder().catch(() => null);
+  if (saved && !saved.needsPermission) {
+    try {
+      await loadFromHandle(saved.handle);
+      return;
+    } catch { /* folder moved */ }
+  }
+  if (saved) {
+    const btn = $("#setupReconnect");
+    btn.hidden = false;
+    $("span", btn).textContent = saved.handle.name;
+    $("#setupPick").textContent = "Choose another folder";
+    $("#setupPick").classList.remove("primary");
+    btn.onclick = async () => {
+      if (await requestPermission(saved.handle)) loadFromHandle(saved.handle).catch((e) => toast(e.message, true));
+    };
+  }
+  $("#setup").hidden = false;
+  (saved ? $("#setupReconnect") : $("#setupPick")).focus();
+}
+
+function bindSetup() {
+  $("#setupPick").addEventListener("click", chooseFolder);
+  $("#setupFallback input").addEventListener("change", async (e) => {
+    if (!e.target.files.length) return;
+    busy("Reading your karaoke folder…");
+    try {
+      lib = scanFileList(e.target.files);
+      await afterScan();
+    } finally {
+      busy(null);
+    }
+  });
+}
+
+/** Loads a folder from File objects carrying webkitRelativePath or relativePath. */
+async function loadFiles(files) {
+  busy("Reading your karaoke folder…");
+  try {
+    currentHandle = null;
+    lib = scanFileList(files);
+    await afterScan();
+  } finally {
+    busy(null);
+  }
+}
+
+function bindDrop() {
+  document.addEventListener("dragover", (e) => e.preventDefault());
+  document.addEventListener("drop", async (e) => {
+    e.preventDefault();
+    const item = [...e.dataTransfer.items].find((i) => i.kind === "file");
+    if (!item?.getAsFileSystemHandle) return toast("Drop a folder here in Chrome or Edge, or use Choose folder.", true);
+    const handle = await item.getAsFileSystemHandle();
+    if (handle?.kind !== "directory") return toast("Drop your karaoke folder, not a single file.", true);
+    await rememberHandle(handle);
+    loadFromHandle(handle).catch((err) => toast(err.message, true));
+  });
+}
+
+// ================================================================ song search list
+const ROW_H = 56;
+let results = [];
+let sel = 0;
+const listEl = $("#songList");
+const spacer = $(".vlist-spacer", listEl);
+
+function runSearch() {
+  const q = norm($("#search").value.trim());
+  const field = $("#searchField").value;
+  if (!q) results = catalogue;
+  else if (/^\d+$/.test(q) && (field === "all" || field === "number")) {
+    const exact = byNumber.get(Number(q));
+    results = catalogue.filter((s) => String(s.number).startsWith(q) || pad(s.number).startsWith(q));
+    if (field === "all") {
+      const hit = new Set(results);
+      const byText = catalogue.filter((s) => !hit.has(s) && s.search.includes(q));
+      results = results.concat(byText);
+    }
+    if (exact) results = [exact, ...results.filter((s) => s !== exact)];
+  } else {
+    const tokens = q.split(/\s+/);
+    const hay = (s) =>
+      field === "title" ? norm(s.title) : field === "artist" ? norm(s.artist) : field === "number" ? String(s.number) : s.search;
+    results = catalogue.filter((s) => {
+      const h = hay(s);
+      return tokens.every((t) => h.includes(t));
+    });
+    const starts = (s) => (norm(field === "artist" ? s.artist : s.title).startsWith(q) ? 0 : 1);
+    results = results.map((s, i) => [starts(s), i, s]).sort((a, b) => a[0] - b[0] || a[1] - b[1]).map((x) => x[2]);
+  }
+  sel = 0;
+  spacer.style.height = `${results.length * ROW_H}px`;
+  listEl.scrollTop = 0;
+  $("#songCount").textContent = `${results.length.toLocaleString()} song${results.length === 1 ? "" : "s"}`;
+  const empty = $("#songEmpty");
+  empty.hidden = results.length > 0;
+  empty.textContent = catalogue.length ? "No songs match your search." : "No songs found. Put .kar, .mid or .mp3 files in the songs/ folder.";
+  renderRows(true);
+}
+
+let lastRange = "";
+function renderRows(force = false) {
+  const top = listEl.scrollTop;
+  const h = listEl.clientHeight || 600;
+  const first = Math.max(0, Math.floor(top / ROW_H) - 5);
+  const last = Math.min(results.length, Math.ceil((top + h) / ROW_H) + 5);
+  const key = `${first}-${last}-${sel}`;
+  if (!force && key === lastRange) return;
+  lastRange = key;
+  let html = "";
+  for (let i = first; i < last; i++) {
+    const s = results[i];
+    html +=
+      `<div class="vrow${i === sel ? " sel" : ""}" style="top:${i * ROW_H}px" data-i="${i}" role="option" aria-selected="${i === sel}">` +
+      `<span class="num">${pad(s.number)}</span>` +
+      `<div class="meta"><div class="t">${esc(s.title)}</div><div class="a">${esc(s.artist)}</div></div>` +
+      (s.kind !== "midi" ? `<span class="kind">${s.kind === "video" ? "video" : "mp3"}</span>` : "") +
+      `<div class="row-btns"><button data-do="prio" tabindex="-1" title="Reserve as next song">⇧ Next</button>` +
+      `<button data-do="now" tabindex="-1" title="Play now">▶</button></div></div>`;
+  }
+  spacer.innerHTML = html;
+}
+
+function moveSel(delta) {
+  if (!results.length) return;
+  sel = Math.max(0, Math.min(results.length - 1, sel + delta));
+  const y = sel * ROW_H;
+  if (y < listEl.scrollTop) listEl.scrollTop = y;
+  else if (y + ROW_H > listEl.scrollTop + listEl.clientHeight) listEl.scrollTop = y + ROW_H - listEl.clientHeight;
+  renderRows(true);
+}
+
+function bindSongList() {
+  let t;
+  $("#search").addEventListener("input", () => {
+    clearTimeout(t);
+    t = setTimeout(runSearch, 90);
+  });
+  $("#searchField").addEventListener("change", runSearch);
+  $("#search").addEventListener("keydown", (e) => {
+    if (e.key === "ArrowDown") {
+      e.preventDefault();
+      listEl.focus();
+    } else if (e.key === "Enter" && results[sel]) {
+      e.preventDefault();
+      reserve(results[sel], e.shiftKey);
+    }
+  });
+  listEl.addEventListener("scroll", () => renderRows());
+  listEl.addEventListener("click", (e) => {
+    const row = e.target.closest(".vrow");
+    if (!row) return;
+    sel = Number(row.dataset.i);
+    const song = results[sel];
+    const act = e.target.closest("[data-do]")?.dataset.do;
+    if (act === "now") playNow(song);
+    else reserve(song, act === "prio" || e.shiftKey);
+    renderRows(true);
+  });
+  listEl.addEventListener("keydown", (e) => {
+    const k = e.key;
+    if (k === "ArrowDown") moveSel(1);
+    else if (k === "ArrowUp") {
+      if (sel === 0) $("#search").focus();
+      else moveSel(-1);
+    } else if (k === "PageDown") moveSel(Math.floor(listEl.clientHeight / ROW_H));
+    else if (k === "PageUp") moveSel(-Math.floor(listEl.clientHeight / ROW_H));
+    else if (k === "Home") moveSel(-Infinity);
+    else if (k === "End") moveSel(Infinity);
+    else if (k === "Enter") results[sel] && reserve(results[sel], e.shiftKey);
+    else if (k === "p" || k === "P") results[sel] && reserve(results[sel], true);
+    else if (k === "ArrowRight" && results[sel]) playNow(results[sel]);
+    else if (k.length === 1 && /\S/.test(k) && !e.ctrlKey && !e.metaKey) {
+      // Typing in the list jumps back to the search box.
+      $("#search").focus();
+      return;
+    } else return;
+    e.preventDefault();
+    e.stopPropagation();
+  });
+}
+
+// ================================================================ queue
+function songLabel(s) {
+  return s.number != null ? `${pad(s.number)} ${s.title}` : s.title;
+}
+
+function reserve(song, priority = false) {
+  if (!song) return;
+  if (priority) queue.unshift(song);
+  else queue.push(song);
+  preload(song);
+  toast(`${priority ? "Next up" : "Reserved"}: ${songLabel(song)}${song.artist ? ` – ${song.artist}` : ""}`);
+  renderQueue();
+  if (!now) playNext();
+}
+
+/** Fetches a reserved song ahead of time, so it starts at once. */
+function preload(song) {
+  if (song.kind !== "midi" || song.entry._pre) return;
+  song.entry._pre = song.entry.file().catch(() => null);
+}
+
+function playNow(song) {
+  queue.unshift(song);
+  renderQueue();
+  playNext();
+}
+
+function renderQueue() {
+  const ol = $("#queueList");
+  ol.innerHTML = queue
+    .map(
+      (s, i) =>
+        `<li data-i="${i}"><span class="pos">${i + 1}</span><span class="num">${s.number != null ? pad(s.number) : "—"}</span>` +
+        `<div class="meta"><div class="t">${esc(s.title)}</div><div class="a">${esc(s.artist)}</div></div>` +
+        `<div class="row-btns"><button data-q="play" title="Play now">▶</button><button data-q="top" title="Move to top">⇧</button>` +
+        `<button data-q="up" title="Move up">↑</button><button data-q="down" title="Move down">↓</button><button data-q="del" title="Remove">✕</button></div></li>`,
+    )
+    .join("");
+  $("#queueEmpty").hidden = queue.length > 0;
+  $("#queueCount").textContent = queue.length ? `${queue.length} waiting` : "";
+  $("#dockQueueCount").textContent = queue.length || "";
+  updateHud();
+  publishState();
+}
+
+function queueAction(act, i) {
+  if (i < 0 || i >= queue.length) return;
+  const [s] = queue.splice(i, 1);
+  if (act === "top") queue.unshift(s);
+  else if (act === "up") queue.splice(Math.max(0, i - 1), 0, s);
+  else if (act === "down") queue.splice(Math.min(queue.length, i + 1), 0, s);
+  else if (act === "play") {
+    queue.unshift(s);
+    renderQueue();
+    playNext();
+    return;
+  }
+  renderQueue();
+}
+
+function bindQueue() {
+  $("#queueList").addEventListener("click", (e) => {
+    const b = e.target.closest("[data-q]");
+    if (!b) return;
+    const i = Number(b.closest("li").dataset.i);
+    queueAction(b.dataset.q, i);
+    const again = $(`#queueList li[data-i="${Math.min(i, queue.length - 1)}"] [data-q="${b.dataset.q}"]`);
+    again?.focus();
+  });
+  $("#queueClear").addEventListener("click", () => {
+    queue.length = 0;
+    renderQueue();
+  });
+}
+
+// ================================================================ playback
+async function playNext() {
+  const song = queue.shift();
+  renderQueue();
+  if (!song) return stopAll();
+  await startSong(song);
+}
+
+function stopAll() {
+  playToken++;
+  engine.stop();
+  now = null;
+  lyricsView.load([]);
+  $("#titleCard").hidden = true;
+  $("#songVideo").classList.remove("on");
+  bg.setPaused(false);
+  if (mediaUrl) URL.revokeObjectURL(mediaUrl), (mediaUrl = null);
+  updateIdle();
+  updateHud();
+  publishState();
+}
+
+async function startSong(song) {
+  bg.newSong();
+  const token = ++playToken;
+  engine.stop();
+  lyricsView.load([]);
+  $("#songVideo").classList.remove("on");
+  if (mediaUrl) URL.revokeObjectURL(mediaUrl), (mediaUrl = null);
+  if (settings.resetKey && !song.isMedia) {
+    engine.setKey(0);
+    engine.setTempo(1);
+  }
+  now = { song, lyrics: null };
+  updateIdle();
+  updateHud();
+  publishState();
+
+  try {
+    // Files on the server stream by URL; only MIDI needs the whole file up front.
+    const stream = song.kind !== "midi" && song.entry.url;
+    const pre = song.entry._pre;
+    song.entry._pre = null;
+    const file = stream ? null : (pre && (await pre)) || (await song.entry.file());
+    if (token !== playToken) return;
+    let lyr = { lines: [] };
+
+    if (song.kind === "midi") {
+      if (!engine.hasSoundfont && soundfontLoading) {
+        // Still downloading (large soundfonts take a while over Wi-Fi): wait instead of complaining.
+        toast("Loading the soundfont… the song starts when it's ready.");
+        await soundfontLoading.catch(() => {});
+        if (token !== playToken) return;
+      }
+      if (!engine.hasSoundfont) {
+        toast("No soundfont loaded. Add an .sf2 file to the sound/ folder or load one in Settings.", true);
+        openPanel("settings");
+        now = null;
+        updateIdle();
+        return;
+      }
+      const buf = await file.arrayBuffer();
+      try {
+        lyr = lyricsFromMidi(buf);
+      } catch (e) {
+        console.warn("Lyrics parse failed", e);
+      }
+      if (lyr.title && !song.artist && lyr.artist) song.artist = lyr.artist;
+      now.lyrics = lyr;
+      lyricsView.load(lyr.lines);
+      showTitleCard(song, lyr);
+      await engine.playMidi(buf, song.entry.name);
+    } else {
+      if (song.entry.lrc) {
+        try {
+          lyr = lyricsFromLrc(await (await song.entry.lrc.file()).text());
+        } catch (e) {
+          console.warn("LRC parse failed", e);
+        }
+      }
+      now.lyrics = lyr;
+      lyricsView.load(lyr.lines);
+      const video = song.kind === "video" || isVideo(song.entry.name);
+      bg.setPaused(video);
+      $("#songVideo").classList.toggle("on", video);
+      if (!song.isMedia) showTitleCard(song, lyr);
+      if (!stream) mediaUrl = URL.createObjectURL(file);
+      await engine.playMedia(stream || mediaUrl);
+    }
+    if (token !== playToken) return;
+    if (engine.ctx?.state === "suspended") toast("Click anywhere or press a key to turn on sound.", true);
+    if (!lyr.lines.length && !song.isMedia && song.kind !== "video") toast("This song has no lyrics.");
+    updateHud();
+    publishState();
+  } catch (e) {
+    console.error(e);
+    if (token !== playToken) return;
+    toast(`Could not play ${song.title}: ${e.message}`, true);
+    setTimeout(() => token === playToken && playNext(), 1500);
+  }
+}
+
+engine.onEnded = () => {
+  const token = playToken;
+  setTimeout(() => token === playToken && playNext(), 1200);
+};
+
+function showTitleCard(song, lyr) {
+  if (!settings.titleCard) return;
+  const card = $("#titleCard");
+  $(".tc-number", card).textContent = song.number != null ? pad(song.number) : "";
+  $(".tc-title", card).textContent = song.title;
+  $(".tc-artist", card).textContent = song.artist || lyr.artist || "";
+  card.hidden = false;
+  now.titleUntil = performance.now() + 6000;
+}
+
+function updateIdle() {
+  $("#idle").hidden = !!now;
+}
+
+// Frame loop: lyrics, progress, title card.
+function frame() {
+  if (now && engine.mode) {
+    const t = engine.currentTime;
+    lyricsView.update(t);
+    const d = engine.duration;
+    $("#progress div").style.width = d ? `${Math.min(100, (t / d) * 100)}%` : "0";
+    const card = $("#titleCard");
+    if (!card.hidden) {
+      const firstShow = lyricsView.lines[0]?.showFrom ?? Infinity;
+      if (performance.now() > now.titleUntil || t >= firstShow) card.hidden = true;
+    }
+  } else if (!now) {
+    $("#progress div").style.width = "0";
+  }
+  requestAnimationFrame(frame);
+}
+
+// ================================================================ actions
+const actions = {
+  pause() {
+    if (!now) return queue.length ? playNext() : toast("Nothing is playing.");
+    engine.togglePause();
+    toast(engine.paused ? "Paused" : "Playing");
+    publishState();
+  },
+  skip() {
+    if (!now) return;
+    toast(queue.length ? `Next: ${songLabel(queue[0])}` : "Stopped");
+    playNext();
+  },
+  restart() {
+    if (now) engine.seek(0);
+  },
+  keyDown: () => setKey(engine.key - 1),
+  keyUp: () => setKey(engine.key + 1),
+  keyReset: () => setKey(0),
+  tempoDown: () => setTempo(engine.tempo - 0.05),
+  tempoUp: () => setTempo(engine.tempo + 0.05),
+  tempoReset: () => setTempo(1),
+  volDown: () => setVolume(engine.volume - 0.05),
+  volUp: () => setVolume(engine.volume + 0.05),
+  volReset: () => setVolume(0.8),
+  hideDock: () => setDockHidden(true),
+  toggleDock: () => setDockHidden(!settings.dockHidden),
+  fullscreen() {
+    if (window.Android?.setFullscreen) {
+      // Inside the Android app: hide or show the system bars.
+      fullscreenOn = !fullscreenOn;
+      window.Android.setFullscreen(fullscreenOn);
+      return;
+    }
+    if (document.fullscreenElement) document.exitFullscreen();
+    else document.documentElement.requestFullscreen().catch(() => {});
+  },
+};
+
+function setKey(k) {
+  engine.setKey(k);
+  if (now && now.song.kind !== "midi") toast("Key change works on MIDI/KAR songs only.");
+  else toast(`Key ${engine.key > 0 ? "+" : ""}${engine.key}`);
+  updateHud();
+  publishState();
+}
+function setTempo(r) {
+  engine.setTempo(r);
+  toast(`Tempo ${Math.round(engine.tempo * 100)}%`);
+  updateHud();
+  publishState();
+}
+function setVolume(v) {
+  engine.setVolume(Math.round(v * 100) / 100);
+  settings.volume = engine.volume;
+  saveSettings();
+  toast(`Volume ${Math.round(engine.volume * 100)}`);
+  updateHud();
+  publishState();
+}
+
+function updateHud() {
+  const s = now?.song;
+  $("#hudNow").innerHTML = s ? `<b>${s.number != null ? pad(s.number) : "▶"}</b> ${esc(s.title)}${s.artist ? ` · ${esc(s.artist)}` : ""}` : "";
+  const key = $("#hudKey");
+  key.hidden = engine.key === 0;
+  key.textContent = `Key ${engine.key > 0 ? "+" : ""}${engine.key}`;
+  const tempo = $("#hudTempo");
+  tempo.hidden = engine.tempo === 1;
+  tempo.textContent = `Tempo ${Math.round(engine.tempo * 100)}%`;
+  const q = $("#hudQueue");
+  q.hidden = !queue.length;
+  q.textContent = queue.length ? `Next: ${songLabel(queue[0])}${queue.length > 1 ? `  (+${queue.length - 1})` : ""}` : "";
+  $("#keyReadout").textContent = `${engine.key > 0 ? "+" : ""}${engine.key}`;
+  $("#tempoReadout").textContent = `${Math.round(engine.tempo * 100)}%`;
+  $("#volReadout").textContent = Math.round(engine.volume * 100);
+  $("#pauseIcon").textContent = now && !engine.paused ? "⏸" : "▶";
+}
+
+// ================================================================ number entry
+let digits = "";
+let digitTimer;
+function typeDigit(d) {
+  if (digits.length >= 7) return;
+  digits += d;
+  showDigits();
+}
+function showDigits() {
+  const box = $("#numberEntry");
+  clearTimeout(digitTimer);
+  if (!digits) {
+    box.hidden = true;
+    return;
+  }
+  box.hidden = false;
+  $(".ne-digits", box).textContent = digits;
+  const song = byNumber.get(Number(digits));
+  const info = $(".ne-song", box);
+  info.textContent = song ? `${song.title}${song.artist ? ` – ${song.artist}` : ""}` : catalogue.length ? "No song with this number" : "No songs loaded";
+  info.classList.toggle("missing", !song);
+  digitTimer = setTimeout(() => {
+    digits = "";
+    showDigits();
+  }, 7000);
+}
+function confirmDigits(priority) {
+  const song = byNumber.get(Number(digits));
+  if (song) reserve(song, priority);
+  else toast(`No song number ${digits}`, true);
+  digits = "";
+  showDigits();
+}
+
+// ================================================================ panels & navigation
+let openName = null;
+/** With a panel open, the stage (lyrics, title, countdown) moves out of its way. */
+function panelLayout(open) {
+  document.body.classList.toggle("panel-open", open);
+  setTimeout(() => lyricsView.refit(), 300);
+}
+function openPanel(name) {
+  if (openName === name) return closePanel();
+  closePanel(false);
+  const p = $(`#panel-${name}`);
+  if (!p) return;
+  openName = name;
+  p.hidden = false;
+  panelLayout(true);
+  if (name === "songs") {
+    renderRows(true);
+    $("#search").focus();
+    $("#search").select();
+  } else if (name === "remote") {
+    refreshRemoteInfo();
+    p.querySelector(".close").focus();
+  } else if (name === "settings") {
+    listCameras();
+    p.querySelector("button, select, input")?.focus();
+  } else {
+    (p.querySelector(".rows button") || p.querySelector("button"))?.focus();
+  }
+}
+function closePanel(refocus = true) {
+  if (!openName) return;
+  const name = openName;
+  $(`#panel-${name}`).hidden = true;
+  openName = null;
+  panelLayout(false);
+  if (refocus) $(`#dock [data-panel="${name}"]`)?.focus();
+}
+
+function focusables(root) {
+  return $$("button, [tabindex='0'], input, select, .button", root).filter((el) => {
+    if (el.disabled || el.hidden || el.tabIndex < 0) return false;
+    const r = el.getBoundingClientRect();
+    return r.width > 0 && r.height > 0;
+  });
+}
+
+/** Moves focus to the nearest element in an arrow direction (TV remote / D-pad). */
+function spatialMove(dir) {
+  const root = openName ? $(`#panel-${openName}`) : settings.dockHidden ? $("#dockHandleWrap") : $("#dock");
+  const items = focusables(root);
+  const cur = document.activeElement;
+  if (!items.includes(cur)) {
+    items[0]?.focus();
+    return;
+  }
+  const a = cur.getBoundingClientRect();
+  const ac = { x: a.left + a.width / 2, y: a.top + a.height / 2 };
+  let best = null;
+  let bestScore = Infinity;
+  for (const el of items) {
+    if (el === cur) continue;
+    const b = el.getBoundingClientRect();
+    const bc = { x: b.left + b.width / 2, y: b.top + b.height / 2 };
+    const dx = bc.x - ac.x;
+    const dy = bc.y - ac.y;
+    let main, cross;
+    if (dir === "left") (main = -dx), (cross = dy);
+    else if (dir === "right") (main = dx), (cross = dy);
+    else if (dir === "up") (main = -dy), (cross = dx);
+    else (main = dy), (cross = dx);
+    if (main <= 2) continue;
+    const score = main + Math.abs(cross) * 2.5;
+    if (score < bestScore) (bestScore = score), (best = el);
+  }
+  if (best) {
+    best.focus();
+    best.scrollIntoView?.({ block: "nearest" });
+  } else if (!openName && (dir === "up" || dir === "down")) {
+    // stay in dock
+  }
+}
+
+/** The control bar stays as the user leaves it: shown, or hidden with its Hide button. */
+function setDockHidden(hidden, { save = true, focus = true } = {}) {
+  const hadFocus = $("#dock").contains(document.activeElement) || document.activeElement === $("#dockHandle");
+  settings.dockHidden = hidden;
+  if (save) saveSettings();
+  document.body.classList.toggle("dock-hidden", hidden);
+  $("#dockHandle").hidden = !hidden;
+  if (focus && hadFocus) (hidden ? $("#dockHandle") : $('#dock [data-act="hideDock"]')).focus();
+  setTimeout(() => lyricsView.refit(), 400); // after the lyrics move
+}
+
+function isTyping(el) {
+  return el && (el.tagName === "INPUT" && !["checkbox", "range", "color", "file"].includes(el.type) || el.tagName === "TEXTAREA");
+}
+
+function bindKeys() {
+  document.addEventListener("keydown", (e) => {
+    engine.resume();
+    const k = e.key;
+    const typing = isTyping(e.target);
+    const inSelect = e.target.tagName === "SELECT";
+    const inRange = e.target.type === "range";
+
+    if (k === "Escape" || k === "GoBack" || k === "BrowserBack" || (k === "Backspace" && !typing)) {
+      if (digits) {
+        digits = k === "Backspace" ? digits.slice(0, -1) : "";
+        showDigits();
+      } else if (openName) closePanel();
+      else if (document.activeElement && document.activeElement !== document.body) {
+        document.activeElement.blur();
+      }
+      e.preventDefault();
+      return;
+    }
+
+    if (typing) return;
+
+    // Number entry
+    if (/^[0-9]$/.test(k) && !e.ctrlKey && !e.altKey && !e.metaKey && !inRange) {
+      typeDigit(k);
+      e.preventDefault();
+      return;
+    }
+    if (k === "Enter" && digits) {
+      confirmDigits(e.shiftKey);
+      e.preventDefault();
+      return;
+    }
+
+    // Media keys / shortcuts
+    const shortcuts = {
+      MediaPlayPause: "pause", MediaPlay: "pause", MediaPause: "pause", " ": "pause",
+      MediaTrackNext: "skip", MediaStop: "skip", n: "skip", N: "skip",
+      "-": "keyDown", "+": "keyUp", "=": "keyUp", "[": "tempoDown", "]": "tempoUp",
+      AudioVolumeDown: "volDown", AudioVolumeUp: "volUp", f: "fullscreen", F: "fullscreen", h: "toggleDock", H: "toggleDock",
+    };
+    const panels = { s: "songs", S: "songs", F3: "songs", q: "queue", Q: "queue", m: "media", M: "media", o: "settings", O: "settings", r: "remote", R: "remote", ContextMenu: "settings" };
+    if (k === " " && e.target.tagName === "BUTTON") return; // let space click buttons
+    if (shortcuts[k] && !e.ctrlKey && !e.metaKey && !inSelect) {
+      actions[shortcuts[k]]();
+      e.preventDefault();
+      return;
+    }
+    if (panels[k] && !e.ctrlKey && !e.metaKey && !inSelect) {
+      openPanel(panels[k]);
+      e.preventDefault();
+      return;
+    }
+
+    // D-pad
+    const dirs = { ArrowLeft: "left", ArrowRight: "right", ArrowUp: "up", ArrowDown: "down" };
+    if (dirs[k] && !(inSelect && (k === "ArrowUp" || k === "ArrowDown")) && !(inRange && (k === "ArrowLeft" || k === "ArrowRight"))) {
+      spatialMove(dirs[k]);
+      e.preventDefault();
+      return;
+    }
+    if (k === "Enter" && (e.target === document.body || !e.target)) {
+      openPanel("songs");
+      e.preventDefault();
+    }
+  });
+
+  ["pointerdown", "touchstart"].forEach((ev) =>
+    document.addEventListener(ev, () => engine.resume(), { passive: true }),
+  );
+}
+
+function bindDock() {
+  $("#dock").addEventListener("click", (e) => {
+    const b = e.target.closest("button");
+    if (!b) return;
+    if (b.dataset.panel) openPanel(b.dataset.panel);
+    else if (b.dataset.act) actions[b.dataset.act]();
+  });
+  $$("[data-close]").forEach((b) => b.addEventListener("click", () => closePanel()));
+}
+
+// ================================================================ media player panel
+let mediaTab = "videos";
+function renderMedia() {
+  const list = lib ? lib[mediaTab] : [];
+  $("#mediaList").innerHTML = list
+    .map((e, i) => `<li><span class="pos">${i + 1}</span><div class="meta"><div class="t">${esc(e.name.replace(/\.[^.]+$/, ""))}</div>` +
+      `<div class="a">${esc(e.path.split("/").slice(1, -1).join(" / "))}</div></div>` +
+      `<div class="row-btns"><button data-m="${i}">▶ Play</button></div></li>`)
+    .join("");
+  const empty = $("#mediaEmpty");
+  empty.hidden = list.length > 0;
+  empty.textContent = mediaTab === "videos" ? "Put .mp4 files in the videos/ folder." : "Put .mp3 files in the mp3s/ folder.";
+}
+function bindMedia() {
+  $$("[data-media-tab]").forEach((b) =>
+    b.addEventListener("click", () => {
+      mediaTab = b.dataset.mediaTab;
+      $$("[data-media-tab]").forEach((x) => x.setAttribute("aria-selected", x === b));
+      renderMedia();
+    }),
+  );
+  $("#mediaList").addEventListener("click", (e) => {
+    const b = e.target.closest("[data-m]");
+    if (!b) return;
+    const entry = lib[mediaTab][Number(b.dataset.m)];
+    const song = {
+      entry, number: null, isMedia: true,
+      title: entry.name.replace(/\.[^.]+$/, ""), artist: mediaTab === "videos" ? "Video" : "Music",
+      kind: mediaTab === "videos" ? "video" : "audio",
+    };
+    closePanel();
+    startSong(song);
+  });
+}
+
+// ================================================================ phone remote link
+const remote = { available: false, addresses: [], port: location.port, count: 0 };
+let stateTimer;
+
+function publishState() {
+  if (!remote.available) return;
+  clearTimeout(stateTimer);
+  stateTimer = setTimeout(() => {
+    const s = now?.song;
+    const lite = (x) => ({ number: x.number, title: x.title, artist: x.artist });
+    fetch("api/state", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        now: s ? lite(s) : null,
+        paused: engine.paused,
+        queue: queue.map(lite),
+        key: engine.key,
+        tempo: engine.tempo,
+        volume: engine.volume,
+        songCount: catalogue.length,
+      }),
+    }).catch(() => {});
+  }, 120);
+}
+
+function publishLibrary() {
+  if (!remote.available) return;
+  fetch("api/library", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ digits: padWidth, songs: catalogue.map((s) => [s.number, s.title, s.artist]) }),
+  }).catch(() => {});
+}
+
+function handleCommand(c) {
+  const song = c.number != null ? byNumber.get(Number(c.number)) : null;
+  switch (c.type) {
+    case "reserve":
+      if (song) reserve(song, !!c.priority);
+      break;
+    case "playNow":
+      if (song) playNow(song);
+      break;
+    case "queue":
+      queueAction(c.action, Number(c.index));
+      break;
+    case "key":
+      setKey(c.value != null ? Number(c.value) : engine.key + Number(c.delta || 0));
+      break;
+    case "tempo":
+      setTempo(c.value != null ? Number(c.value) : engine.tempo + Number(c.delta || 0));
+      break;
+    case "volume":
+      setVolume(c.value != null ? Number(c.value) : engine.volume + Number(c.delta || 0));
+      break;
+    default:
+      if (actions[c.type] && ["pause", "skip", "restart"].includes(c.type)) actions[c.type]();
+  }
+}
+
+function drawQr(canvas, text) {
+  const qr = qrcode(0, "M");
+  qr.addData(text);
+  qr.make();
+  const n = qr.getModuleCount();
+  const ctx = canvas.getContext("2d");
+  const size = canvas.width;
+  const cell = Math.floor(size / (n + 4));
+  const off = Math.floor((size - cell * n) / 2);
+  ctx.fillStyle = "#fff";
+  ctx.fillRect(0, 0, size, size);
+  ctx.fillStyle = "#000";
+  for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) if (qr.isDark(r, c)) ctx.fillRect(off + c * cell, off + r * cell, cell, cell);
+}
+
+async function refreshRemoteInfo() {
+  if (!remote.available) {
+    $("#remoteUrls").textContent = "Start the app with “node server.js” to use the phone remote.";
+    $("#remoteQr").hidden = true;
+    return;
+  }
+  try {
+    const info = await (await fetch("api/info")).json();
+    remote.addresses = info.addresses;
+    remote.port = info.port;
+  } catch { /* keep old */ }
+  // Prefer the address this screen was opened on, then home Wi-Fi ranges.
+  const host = location.hostname;
+  const local = ["localhost", "127.0.0.1", "[::1]"].includes(host);
+  const rank = (ip) =>
+    ip === host ? 0 : /^192\.168\./.test(ip) ? 1 : /^10\./.test(ip) ? 2 : /^172\.(1[6-9]|2\d|3[01])\./.test(ip) ? 3 : /^169\.254\./.test(ip) ? 9 : 5;
+  const ips = [...new Set([...(local ? [] : [host]), ...remote.addresses])].sort((a, b) => rank(a) - rank(b));
+  const urls = ips.map((ip) => `http://${ip}:${location.port || remote.port}/remote`);
+  const best = urls[0] || `${location.origin}/remote`;
+  $("#remoteQr").hidden = false;
+  drawQr($("#remoteQr"), best);
+  $("#remoteUrls").innerHTML = (urls.length ? urls : [best]).map(esc).join("<br>");
+  $("#remoteStatus").textContent = remote.count ? `${remote.count} phone${remote.count > 1 ? "s" : ""} connected` : "No phones connected yet.";
+  $("#idleRemote").hidden = false;
+  drawQr($("#idleQr"), best);
+  $("#idleRemoteUrl").textContent = best;
+}
+
+function connectRemote() {
+  if (location.protocol === "file:") return;
+  const es = new EventSource("api/events?role=screen");
+  es.addEventListener("open", () => {
+    if (!remote.available) {
+      remote.available = true;
+      publishLibrary();
+      publishState();
+      refreshRemoteInfo();
+    }
+  });
+  es.addEventListener("command", (e) => handleCommand(JSON.parse(e.data)));
+  es.addEventListener("files", () => refreshLibrary().catch((err) => console.warn("Library refresh failed", err)));
+  es.addEventListener("remotes", (e) => {
+    remote.count = JSON.parse(e.data).count;
+    const chip = $("#hudRemote");
+    chip.hidden = !remote.count;
+    chip.textContent = `📱 ${remote.count}`;
+    if (openName === "remote") refreshRemoteInfo();
+    publishState();
+  });
+}
+
+// ================================================================ boot
+function boot() {
+  bindSettings();
+  bindSongList();
+  bindQueue();
+  bindDock();
+  bindMedia();
+  bindKeys();
+  bindDrop();
+  applySettings();
+  updateHud();
+  renderQueue();
+  runSearch();
+  connectRemote();
+  setDockHidden(settings.dockHidden, { save: false, focus: false });
+  $("#dockHandle").addEventListener("click", () => setDockHidden(false));
+  requestAnimationFrame(frame);
+  engine.init().catch((e) => toast(`Audio engine failed: ${e.message}`, true));
+  initFolder().catch((e) => {
+    console.error(e);
+    $("#setup").hidden = false;
+  });
+  window.addEventListener("resize", () => renderRows(true));
+}
+
+window.karaoke = { loadFiles, engine }; // for troubleshooting from the browser console
+boot();

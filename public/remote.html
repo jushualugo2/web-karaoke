@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#070a14">
+<title>Karaoke Remote</title>
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="css/remote.css">
+</head>
+<body>
+<header id="top">
+  <div id="conn" class="dot" title="Connection"></div>
+  <div id="nowWrap">
+    <div class="label">Now playing</div>
+    <div id="now">—</div>
+  </div>
+  <button id="btnPause" class="round" aria-label="Play or pause">▶</button>
+  <button id="btnSkip" class="round" aria-label="Next song">⏭</button>
+</header>
+
+<main>
+  <section id="tab-search" class="tab">
+    <div class="searchbar">
+      <input id="q" type="search" placeholder="Search title, artist or number" autocomplete="off" spellcheck="false">
+    </div>
+    <div id="results" class="list"></div>
+    <div id="resultsInfo" class="info"></div>
+  </section>
+
+  <section id="tab-queue" class="tab" hidden>
+    <div id="queue" class="list"></div>
+    <div id="queueInfo" class="info">No songs reserved.</div>
+  </section>
+
+  <section id="tab-pad" class="tab" hidden>
+    <div id="padDisplay"><span id="padDigits">&nbsp;</span><small id="padSong">Enter a song number</small></div>
+    <div class="pad">
+      <button data-d="1">1</button><button data-d="2">2</button><button data-d="3">3</button>
+      <button data-d="4">4</button><button data-d="5">5</button><button data-d="6">6</button>
+      <button data-d="7">7</button><button data-d="8">8</button><button data-d="9">9</button>
+      <button data-d="del" class="alt">⌫</button><button data-d="0">0</button><button data-d="ok" class="ok">Reserve</button>
+    </div>
+    <button id="padPrio" class="wide">Reserve as next song</button>
+  </section>
+
+  <section id="tab-controls" class="tab" hidden>
+    <div class="ctl">
+      <h3>Key</h3>
+      <div class="stepper">
+        <button data-c="key" data-delta="-1">♭ −</button>
+        <output id="outKey">0</output>
+        <button data-c="key" data-delta="1">♯ +</button>
+      </div>
+      <button class="link" data-c="key" data-value="0">Reset key</button>
+    </div>
+    <div class="ctl">
+      <h3>Tempo</h3>
+      <div class="stepper">
+        <button data-c="tempo" data-delta="-0.05">Slower</button>
+        <output id="outTempo">100%</output>
+        <button data-c="tempo" data-delta="0.05">Faster</button>
+      </div>
+      <button class="link" data-c="tempo" data-value="1">Reset tempo</button>
+    </div>
+    <div class="ctl">
+      <h3>Volume</h3>
+      <div class="stepper">
+        <button data-c="volume" data-delta="-0.05">🔉 −</button>
+        <output id="outVol">80</output>
+        <button data-c="volume" data-delta="0.05">🔊 +</button>
+      </div>
+    </div>
+    <div class="ctl row3">
+      <button data-c="restart">⏮ Restart</button>
+      <button data-c="pause">⏯ Pause</button>
+      <button data-c="skip">⏭ Next</button>
+    </div>
+  </section>
+</main>
+
+<nav id="tabs">
+  <button data-tab="search" class="on"><i>🔎</i>Search</button>
+  <button data-tab="queue"><i>📋</i>Queue<em id="qBadge"></em></button>
+  <button data-tab="pad"><i>🔢</i>Number</button>
+  <button data-tab="controls"><i>🎚️</i>Controls</button>
+</nav>
+
+<div id="sheet" hidden>
+  <div class="sheet-card">
+    <div class="sheet-num"></div>
+    <div class="sheet-title"></div>
+    <div class="sheet-artist"></div>
+    <button class="primary" data-s="reserve">Reserve</button>
+    <button data-s="prio">Reserve as next song</button>
+    <button data-s="now">Play now</button>
+    <button class="link" data-s="cancel">Cancel</button>
+  </div>
+</div>
+
+<div id="toast"></div>
+<script type="module" src="js/remote.js"></script>
+</body>
+</html>

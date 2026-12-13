@@ -1,0 +1,252 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Web Karaoke</title>
+<style>
+  :root {
+    --bg: #070a14; --card: #11182f; --card2: #182142; --line: rgba(255,255,255,.07);
+    --text: #eef1fb; --muted: #8a94b4; --accent: #ff4f9a; --accent2: #3ec7ff; --ok: #4ade80; --warn: #ffb84d;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; color: var(--text); font: 16px/1.4 system-ui, Roboto, sans-serif; }
+  html { background: radial-gradient(120% 60% at 50% -10%, #2a1240 0%, var(--bg) 60%) fixed, var(--bg); min-height: 100%; }
+  body { padding: 20px 16px 28px; max-width: 560px; margin: 0 auto; }
+  [hidden] { display: none !important; }
+
+  header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 18px; }
+  .logo { font-size: 24px; font-weight: 300; }
+  .logo b { font-weight: 900; background: linear-gradient(90deg, var(--accent), var(--accent2)); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .pill { display: flex; align-items: center; gap: 8px; padding: 6px 12px; border-radius: 999px; background: var(--card); border: 1px solid var(--line); font-size: 13px; color: var(--muted); }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: #ff5f5f; }
+  .dot.on { background: var(--ok); box-shadow: 0 0 8px var(--ok); }
+
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 22px; padding: 18px; margin-bottom: 14px; }
+
+  /* Connect: QR + address */
+  .connect { display: flex; align-items: center; gap: 18px; }
+  canvas { background: #fff; border-radius: 14px; width: 112px; height: 112px; flex: none; padding: 4px; }
+  .label { font-size: 12px; text-transform: uppercase; letter-spacing: .12em; color: var(--muted); }
+  .url { font-size: clamp(14px, 4.2vw, 21px); font-weight: 800; color: var(--accent2); white-space: nowrap; margin: 4px 0; }
+  .connect > div { min-width: 0; }
+  .hint { font-size: 13px; color: var(--muted); }
+  .warn { color: var(--warn); }
+
+  /* Big actions */
+  .actions { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 14px; }
+  .tile { border: 0; border-radius: 22px; padding: 20px 14px; color: #fff; font: inherit; font-weight: 800; font-size: 17px;
+          display: flex; flex-direction: column; align-items: center; gap: 8px; cursor: pointer; }
+  .tile i { font-style: normal; font-size: 34px; }
+  .tile.sing { background: linear-gradient(135deg, #ff4f9a, #b44bff); box-shadow: 0 10px 30px rgba(255,79,154,.25); }
+  .tile.remote { background: var(--card2); border: 1px solid var(--line); }
+
+  /* Library */
+  .head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
+  .head h2 { margin: 0; font-size: 17px; }
+  .icon { width: 38px; height: 38px; border-radius: 12px; border: 1px solid var(--line); background: var(--card2); color: var(--text); font-size: 17px; cursor: pointer; }
+  .icon span { display: inline-block; }
+  .icon.spin span { animation: spin .8s linear; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-bottom: 14px; }
+  .chip { background: var(--card2); border-radius: 12px; padding: 8px 6px; font-size: 12px; color: var(--muted); text-align: center; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .chip b { display: block; font-size: 18px; color: var(--text); }
+  .chip.big b { color: var(--accent); }
+  .chip.bad b, .chip.bad { color: var(--warn); }
+
+  .item { width: 100%; display: flex; align-items: center; gap: 12px; padding: 12px; margin-top: 8px; border-radius: 16px;
+          background: var(--card2); border: 1px solid var(--line); color: inherit; font: inherit; text-align: left; cursor: pointer; }
+  .item i { font-style: normal; font-size: 22px; width: 28px; text-align: center; }
+  .item .txt { flex: 1; min-width: 0; }
+  .item b { display: block; font-size: 15px; }
+  .item small { display: block; color: var(--muted); font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .item .go { color: var(--muted); font-size: 20px; }
+  .item.alert { background: rgba(255,184,77,.12); border-color: rgba(255,184,77,.35); }
+  .item.alert small { color: var(--warn); }
+  .x { border: 0; background: none; color: var(--muted); font-size: 18px; padding: 4px 6px; cursor: pointer; }
+
+  details { margin-top: 12px; }
+  summary { color: var(--muted); font-size: 13px; cursor: pointer; list-style: none; }
+  summary::-webkit-details-marker { display: none; }
+  .row { display: flex; gap: 8px; margin-top: 8px; }
+  .row input { flex: 1; min-width: 0; font: inherit; font-size: 14px; color: inherit; background: #0a0f22; border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; }
+  .row button { border: 1px solid var(--line); background: var(--card2); color: inherit; border-radius: 12px; padding: 0 14px; font: inherit; font-size: 14px; cursor: pointer; }
+
+  footer { display: flex; flex-direction: column; align-items: center; gap: 10px; color: var(--muted); font-size: 12px; padding: 6px 0; }
+  .stop { border: 1px solid rgba(255,107,107,.35); background: rgba(255,107,107,.1); color: #ff8a8a; font: inherit; font-weight: 700;
+          font-size: 15px; cursor: pointer; padding: 12px 28px; border-radius: 999px; min-width: 200px; }
+  .stop:active { background: rgba(255,107,107,.2); }
+
+  button:focus-visible, input:focus-visible, summary:focus-visible { outline: 3px solid #ffd34d; outline-offset: 2px; }
+</style>
+</head>
+<body>
+  <header>
+    <div class="logo">🎤 Web <b>Karaoke</b></div>
+    <div class="pill"><span class="dot" id="dot"></span><span id="status">Starting</span></div>
+  </header>
+
+  <div class="card">
+    <div class="connect" id="tvBox" hidden>
+      <canvas id="qr" width="240" height="240"></canvas>
+      <div>
+        <div class="label">Open on your TV</div>
+        <div class="url" id="url"></div>
+        <div class="hint">Scan to use your phone as a remote</div>
+      </div>
+    </div>
+    <div class="hint warn" id="noNet" hidden>Connect to Wi-Fi or turn on the hotspot so a TV can join.</div>
+  </div>
+
+  <div class="actions">
+    <button class="tile sing" id="openScreen"><i>📺</i>Sing here</button>
+    <button class="tile remote" id="openRemote"><i>📱</i>Remote</button>
+  </div>
+
+  <div class="card">
+    <div class="head">
+      <h2>Library</h2>
+      <button class="icon" id="rescan" title="Rescan songs"><span>↻</span></button>
+    </div>
+
+    <div class="stats" id="stats"></div>
+
+    <button class="item alert" id="grant" hidden><i>🔓</i><span class="txt"><b>Allow file access</b><small id="grantHint">Needed to read your songs</small></span><span class="go">›</span></button>
+    <button class="item alert" id="create" hidden><i>✨</i><span class="txt"><b>Create WebKaraoke folder</b><small>In internal storage</small></span><span class="go">›</span></button>
+
+    <button class="item" id="pickFolder"><i>📁</i><span class="txt"><b>Song folder</b><small id="folderName">—</small></span><span class="go">›</span></button>
+    <div class="item" id="extraItem" role="button" tabindex="0"><i>➕</i><span class="txt"><b>Extra songs</b><small id="extraName">None</small></span>
+      <button class="x" id="clearExtra" title="Remove" hidden>✕</button><span class="go">›</span></div>
+
+    <details>
+      <summary>Type a folder path instead</summary>
+      <div class="row"><input id="folder" placeholder="/storage/emulated/0/WebKaraoke" autocomplete="off" spellcheck="false"><button id="saveFolder">Use</button></div>
+      <div class="row"><input id="extraFolder" placeholder="Extra songs folder (optional)" autocomplete="off" spellcheck="false"><button id="saveExtra">Use</button></div>
+    </details>
+  </div>
+
+  <footer>
+    <button class="stop" id="stop">Stop &amp; exit</button>
+    <span id="ver"></span>
+  </footer>
+
+<script type="module">
+import { qrcode } from "./vendor/libs.js";
+const $ = (s) => document.querySelector(s);
+const A = window.Android;
+const info = () => (A ? JSON.parse(A.info()) : { running: true, port: location.port, addresses: [location.hostname], storage: true, folderFound: true, folder: "/storage/emulated/0/WebKaraoke" });
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+/** "/storage/emulated/0/Music/WebKaraoke" → "Phone › Music › WebKaraoke" */
+function shortPath(p = "") {
+  let where = "";
+  let rest = p;
+  if (/^\/storage\/emulated\/0(\/|$)/.test(p)) (where = "Phone"), (rest = p.replace(/^\/storage\/emulated\/0/, ""));
+  else if (/^\/storage\/[^/]+(\/|$)/.test(p)) (where = "SD / USB"), (rest = p.replace(/^\/storage\/[^/]+/, ""));
+  return [where, ...rest.split("/").filter(Boolean)].filter(Boolean).join(" › ");
+}
+
+function drawQr(text) {
+  const qr = qrcode(0, "M");
+  qr.addData(text);
+  qr.make();
+  const n = qr.getModuleCount(), c = $("#qr"), ctx = c.getContext("2d");
+  const cell = Math.floor(c.width / (n + 2)), off = Math.floor((c.width - cell * n) / 2);
+  ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, c.width, c.height); ctx.fillStyle = "#000";
+  for (let r = 0; r < n; r++) for (let k = 0; k < n; k++) if (qr.isDark(r, k)) ctx.fillRect(off + k * cell, off + r * cell, cell, cell);
+}
+
+let lastUrl = "", lastKey = "", folderEdited = false, extraEdited = false;
+
+function refresh() {
+  const i = info();
+  $("#dot").classList.toggle("on", i.running);
+  $("#status").textContent = !i.running ? "Stopped" : i.remotes ? `${i.remotes} remote${i.remotes > 1 ? "s" : ""}` : "Live";
+  const urls = (i.addresses || []).map((ip) => `http://${ip}:${i.port}`);
+  $("#tvBox").hidden = !urls.length;
+  $("#noNet").hidden = !!urls.length;
+  if (urls.length) {
+    $("#url").textContent = urls[0].replace("http://", "");
+    if (urls[0] !== lastUrl) drawQr((lastUrl = urls[0]) + "/remote");
+  }
+  if (i.version) $("#ver").textContent = `v${i.version}`;
+
+  $("#grant").hidden = i.storage;
+  $("#create").hidden = !i.storage || i.folderFound;
+  if (!i.storage) $("#grantHint").textContent = i.sdk >= 30 ? "Turn on “Allow access to manage all files”" : "Needed to read your songs";
+
+  $("#folderName").innerHTML = !i.folder ? "Not set"
+    : i.folderFound ? esc(shortPath(i.folder)) : `<span class="warn">Not found · ${esc(shortPath(i.folder))}</span>`;
+  $("#extraName").innerHTML = !i.extraFolder ? "None"
+    : i.extraFound ? esc(shortPath(i.extraFolder)) : `<span class="warn">Not found · ${esc(shortPath(i.extraFolder))}</span>`;
+  $("#clearExtra").hidden = !i.extraFolder;
+  if (!folderEdited && document.activeElement !== $("#folder")) $("#folder").value = i.folder || "";
+  if (!extraEdited && document.activeElement !== $("#extraFolder")) $("#extraFolder").value = i.extraFolder || "";
+
+  const key = `${i.storage}|${i.folderFound}|${i.folder}|${i.extraFolder}`;
+  if (key !== lastKey) {
+    lastKey = key;
+    if (i.storage && i.folderFound) countSongs();
+    else $("#stats").innerHTML = "";
+  }
+}
+
+/** Number of songs in base/songs.pack, from the first line of its list. */
+async function packCount() {
+  try {
+    const r = await fetch("api/pack/index", { cache: "no-store" });
+    if (!r.ok) return 0;
+    const reader = r.body.getReader();
+    const { value } = await reader.read();
+    reader.cancel().catch(() => {});
+    const head = new TextDecoder().decode(value).split("\n")[0].split("\t");
+    return head[0] === "#wkpack" ? Number(head[2]) || 0 : 0;
+  } catch {
+    return 0;
+  }
+}
+
+async function countSongs(rescan = false) {
+  try {
+    const d = await (await fetch(`api/files${rescan ? "?rescan=1" : ""}`, { cache: "no-store" })).json();
+    const f = d.files || [];
+    const by = (p) => f.filter((x) => x.path.toLowerCase().startsWith(p)).length;
+    const extra = f.filter((x) => /^(songs|extra)\/.*\.(kar|midi?|rmi|mp3|m4a|ogg|wav|mp4|webm|mkv)$/i.test(x.path)).length;
+    const base = await packCount();
+    const sf = by("sound/");
+    const chip = (n, label, cls = "") => `<div class="chip ${cls}"><b>${n.toLocaleString()}</b>${label}</div>`;
+    $("#stats").innerHTML =
+      chip(base + extra, "songs", "big") +
+      chip(sf, "sf2", sf ? "" : "bad") +
+      chip(by("bgv/"), "videos") + chip(by("bgphoto/"), "photos");
+  } catch { /* server busy */ }
+}
+
+const pickExtra = () => { extraEdited = false; A?.pickFolder("extra"); };
+const after = () => { lastKey = ""; setTimeout(refresh, 200); };
+
+$("#openScreen").onclick = () => { A?.setFullscreen(true); location.href = "./"; };
+$("#openRemote").onclick = () => { location.href = "remote"; };
+$("#grant").onclick = () => A?.requestStorage();
+$("#create").onclick = () => { if (A?.createFolders() === "error") alert("Could not create the folder. Check file access."); after(); };
+$("#pickFolder").onclick = () => { folderEdited = false; A?.pickFolder("main"); };
+$("#extraItem").onclick = (e) => { if (!e.target.closest("#clearExtra")) pickExtra(); };
+$("#extraItem").onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); pickExtra(); } };
+$("#clearExtra").onclick = () => { A?.setExtraFolder(""); extraEdited = false; after(); };
+$("#folder").oninput = () => (folderEdited = true);
+$("#extraFolder").oninput = () => (extraEdited = true);
+$("#saveFolder").onclick = () => { A?.setFolder($("#folder").value); folderEdited = false; after(); };
+$("#saveExtra").onclick = () => { A?.setExtraFolder($("#extraFolder").value); extraEdited = false; after(); };
+$("#rescan").onclick = async (e) => {
+  e.currentTarget.classList.remove("spin"); void e.currentTarget.offsetWidth; e.currentTarget.classList.add("spin");
+  A?.rescan();
+  await countSongs(true);
+};
+$("#stop").onclick = () => { if (confirm("Stop the karaoke server and close the app?")) A?.stopAndExit(); };
+
+window.onAndroidResume = () => { A?.rescan(); lastKey = ""; refresh(); };
+refresh();
+setInterval(refresh, 3000);
+$("#openScreen").focus();
+</script>
+</body>
+</html>

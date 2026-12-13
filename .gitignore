@@ -1,0 +1,15 @@
+node_modules/
+android/build/
+# App signing key: private, never commit
+android/keystore/
+*.apk
+*.idsig
+web-karaoke-phone.zip
+.claude/
+# Songs, soundfonts and media stay on your own devices
+*.mid
+*.kar
+*.sf2
+*.sf3
+*.shubidx
+*.shubblob

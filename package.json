@@ -1,0 +1,28 @@
+{
+  "name": "web-karaoke",
+  "version": "1.0.0",
+  "description": "Browser karaoke player for .kar/.mid/.mp3 songs with SF2 soundfonts and a phone remote",
+  "scripts": {
+    "build": "node build.mjs",
+    "start": "node server.js",
+    "postinstall": "node build.mjs",
+    "pack-phone": "node pack-phone.mjs",
+    "apk": "node android/build-apk.mjs",
+    "pack-songs": "node pack-songs.mjs"
+  },
+  "license": "UNLICENSED",
+  "type": "commonjs",
+  "dependencies": {
+    "@fontsource/baloo-2": "^5.3.1",
+    "@fontsource/fredoka": "^5.3.1",
+    "@fontsource/lilita-one": "^5.3.1",
+    "@fontsource/nunito": "^5.3.1",
+    "@fontsource/poppins": "^5.3.1",
+    "qrcode-generator": "^2.0.4",
+    "spessasynth_lib": "^4.4.13"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2"
+  },
+  "private": true
+}

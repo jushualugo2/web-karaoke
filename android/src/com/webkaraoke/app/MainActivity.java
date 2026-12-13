@@ -1,0 +1,312 @@
+package com.webkaraoke.app;
+
+import android.Manifest;
+import android.app.Activity;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
+import android.graphics.Color;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Bundle;
+import android.os.Environment;
+import android.os.Handler;
+import android.os.Looper;
+import android.provider.DocumentsContract;
+import android.provider.Settings;
+import android.view.KeyEvent;
+import android.view.View;
+import android.view.WindowManager;
+import android.webkit.JavascriptInterface;
+import android.webkit.PermissionRequest;
+import android.webkit.WebChromeClient;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.io.File;
+
+/** Hosts the karaoke web app in a WebView pointed at the built-in server. */
+public class MainActivity extends Activity {
+    private WebView web;
+    private final Handler handler = new Handler(Looper.getMainLooper());
+    private boolean loaded;
+    private static final int PICK_FOLDER = 41;
+    private static final int PICK_EXTRA = 42;
+
+    /** Folder picker result (a document tree) to a real path the server can read with file access. */
+    static String treeToPath(Uri tree) {
+        String id = DocumentsContract.getTreeDocumentId(tree); // "primary:Music/WebKaraoke" or "1A2B-3C4D:Songs"
+        int c = id.indexOf(':');
+        String vol = c >= 0 ? id.substring(0, c) : id;
+        String rel = c >= 0 ? id.substring(c + 1) : "";
+        File root = "primary".equalsIgnoreCase(vol) ? Environment.getExternalStorageDirectory() : new File("/storage", vol);
+        return rel.isEmpty() ? root.getAbsolutePath() : new File(root, rel).getAbsolutePath();
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if ((requestCode != PICK_FOLDER && requestCode != PICK_EXTRA) || resultCode != RESULT_OK || data == null || data.getData() == null) return;
+        String path;
+        try {
+            path = treeToPath(data.getData());
+        } catch (Exception e) {
+            return;
+        }
+        getSharedPreferences("settings", MODE_PRIVATE).edit()
+                .putString(requestCode == PICK_FOLDER ? "folder" : "extraFolder", path).apply();
+        KaraokeService.rescan(this);
+        if (loaded) web.evaluateJavascript("window.onAndroidResume && onAndroidResume()", null);
+    }
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        getWindow().getDecorView().setBackgroundColor(Color.parseColor("#070a14"));
+        if (Build.VERSION.SDK_INT >= 33
+                && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 2);
+        }
+        KaraokeService.start(this);
+
+        web = new WebView(this);
+        web.setBackgroundColor(Color.parseColor("#070a14"));
+        WebSettings s = web.getSettings();
+        s.setJavaScriptEnabled(true);
+        s.setDomStorageEnabled(true);
+        s.setDatabaseEnabled(true);
+        s.setMediaPlaybackRequiresUserGesture(false);
+        s.setLoadWithOverviewMode(true);
+        s.setUseWideViewPort(true);
+        web.setFocusable(true);
+        web.setFocusableInTouchMode(true);
+        web.addJavascriptInterface(new Bridge(), "Android");
+        web.setWebViewClient(new WebViewClient() {
+            @Override
+            public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+                Uri u = request.getUrl();
+                if ("localhost".equals(u.getHost()) || "127.0.0.1".equals(u.getHost())) return false;
+                try {
+                    startActivity(new Intent(Intent.ACTION_VIEW, u));
+                } catch (Exception ignored) {
+                }
+                return true;
+            }
+        });
+        web.setWebChromeClient(new WebChromeClient() {
+            @Override
+            public void onPermissionRequest(PermissionRequest request) {
+                // Camera background on this device: allow if the app has camera permission.
+                if (checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
+                    request.grant(request.getResources());
+                } else {
+                    requestPermissions(new String[]{Manifest.permission.CAMERA}, 3);
+                    request.deny();
+                }
+            }
+        });
+        setContentView(web);
+        waitForServer();
+    }
+
+    /** Loads the control page as soon as the server is listening. */
+    private void waitForServer() {
+        if (loaded) return;
+        if (KaraokeService.isRunning()) {
+            loaded = true;
+            web.loadUrl("http://localhost:" + KaraokeService.server.getPort() + "/phone.html");
+        } else if (KaraokeService.error != null) {
+            web.loadData("<body style='background:#070a14;color:#fff;font:18px sans-serif;padding:24px'>"
+                    + "Could not start the server: " + KaraokeService.error + "</body>", "text/html", "utf-8");
+        } else {
+            handler.postDelayed(new Runnable() {
+                @Override
+                public void run() {
+                    waitForServer();
+                }
+            }, 150);
+        }
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (loaded) web.evaluateJavascript("window.onAndroidResume && onAndroidResume()", null);
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        if (!loaded) waitForServer();
+    }
+
+    @Override
+    public boolean onKeyDown(int keyCode, KeyEvent event) {
+        if (keyCode == KeyEvent.KEYCODE_BACK && web.canGoBack()) {
+            setFullscreen(false);
+            web.goBack();
+            return true;
+        }
+        return super.onKeyDown(keyCode, event);
+    }
+
+    @Override
+    public void onBackPressed() {
+        // Leave the server running; just send the app to the background.
+        moveTaskToBack(true);
+    }
+
+    @Override
+    protected void onDestroy() {
+        if (web != null) web.destroy();
+        super.onDestroy();
+    }
+
+    @SuppressWarnings("deprecation")
+    private void setFullscreen(boolean on) {
+        View d = getWindow().getDecorView();
+        d.setSystemUiVisibility(on
+                ? View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY | View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                : View.SYSTEM_UI_FLAG_VISIBLE);
+    }
+
+    private boolean hasStorageAccess() {
+        if (Build.VERSION.SDK_INT >= 30) return Environment.isExternalStorageManager();
+        return checkSelfPermission(Manifest.permission.READ_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED;
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        KaraokeService.rescan(this);
+        if (loaded) web.evaluateJavascript("window.onAndroidResume && onAndroidResume()", null);
+    }
+
+    /** Methods the control page (phone.html) can call as window.Android.*. */
+    private class Bridge {
+        @JavascriptInterface
+        public String info() {
+            JSONObject o = new JSONObject();
+            try {
+                KaraokeServer s = KaraokeService.server;
+                File dir = s != null ? s.getSongDir() : KaraokeService.findSongDir(MainActivity.this);
+                o.put("running", KaraokeService.isRunning());
+                o.put("port", s != null ? s.getPort() : 0);
+                o.put("addresses", new JSONArray(KaraokeServer.lanAddresses()));
+                o.put("remotes", s != null ? s.remoteCount() : 0);
+                o.put("folder", dir != null ? dir.getAbsolutePath() : "");
+                o.put("folderFound", dir != null && dir.isDirectory());
+                File extra = KaraokeService.findExtraDir(MainActivity.this);
+                o.put("extraFolder", extra != null ? extra.getAbsolutePath() : "");
+                o.put("extraFound", extra != null && extra.isDirectory());
+                o.put("storage", hasStorageAccess());
+                o.put("sdk", Build.VERSION.SDK_INT);
+                o.put("tv", getPackageManager().hasSystemFeature(PackageManager.FEATURE_LEANBACK));
+                o.put("version", getPackageManager().getPackageInfo(getPackageName(), 0).versionName);
+            } catch (Exception ignored) {
+            }
+            return o.toString();
+        }
+
+        @JavascriptInterface
+        public void requestStorage() {
+            runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                    if (Build.VERSION.SDK_INT >= 30) {
+                        try {
+                            startActivity(new Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                                    Uri.parse("package:" + getPackageName())));
+                        } catch (Exception e) {
+                            startActivity(new Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION));
+                        }
+                    } else {
+                        requestPermissions(new String[]{
+                                Manifest.permission.READ_EXTERNAL_STORAGE,
+                                Manifest.permission.WRITE_EXTERNAL_STORAGE}, 1);
+                    }
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void setFolder(String path) {
+            SharedPreferences.Editor e = getSharedPreferences("settings", MODE_PRIVATE).edit();
+            e.putString("folder", path == null ? "" : path.trim());
+            e.apply();
+            KaraokeService.rescan(MainActivity.this);
+        }
+
+        /** Opens Android's folder picker; kind is "main" or "extra". */
+        @JavascriptInterface
+        public void pickFolder(final String kind) {
+            runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                    Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
+                    try {
+                        startActivityForResult(i, "extra".equals(kind) ? PICK_EXTRA : PICK_FOLDER);
+                    } catch (Exception e) {
+                        web.evaluateJavascript("alert('This device has no folder picker. Type the folder path instead.')", null);
+                    }
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void setExtraFolder(String path) {
+            SharedPreferences.Editor e = getSharedPreferences("settings", MODE_PRIVATE).edit();
+            e.putString("extraFolder", path == null ? "" : path.trim());
+            e.apply();
+            KaraokeService.rescan(MainActivity.this);
+        }
+
+        @JavascriptInterface
+        public void rescan() {
+            KaraokeService.rescan(MainActivity.this);
+        }
+
+        /** Creates the WebKaraoke folder with its sub-folders. Returns the path or an error. */
+        @JavascriptInterface
+        public String createFolders() {
+            File root = KaraokeService.findSongDir(MainActivity.this);
+            String[] subs = {"base", "songs", "sound", "videos", "mp3s", "bgv", "bgphoto", "assets"};
+            boolean ok = root.isDirectory() || root.mkdirs();
+            for (String s : subs) {
+                File f = new File(root, s);
+                ok &= f.isDirectory() || f.mkdirs();
+            }
+            KaraokeService.rescan(MainActivity.this);
+            return ok ? root.getAbsolutePath() : "error";
+        }
+
+        @JavascriptInterface
+        public void setFullscreen(final boolean on) {
+            runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                    MainActivity.this.setFullscreen(on);
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void stopAndExit() {
+            runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                    KaraokeService.stop(MainActivity.this);
+                    finishAndRemoveTask();
+                }
+            });
+        }
+    }
+}

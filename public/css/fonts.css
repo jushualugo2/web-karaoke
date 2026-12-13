@@ -1,0 +1,7 @@
+/* Lyric fonts, bundled (SIL Open Font License, see fonts/*-LICENSE.txt).
+   Each family uses one heavy cut for every weight, so the browser never fakes bold. */
+@font-face { font-family: "Baloo 2"; src: url(../fonts/baloo-2-800.woff2) format("woff2"); font-weight: 100 900; font-display: swap; }
+@font-face { font-family: "Fredoka"; src: url(../fonts/fredoka-700.woff2) format("woff2"); font-weight: 100 900; font-display: swap; }
+@font-face { font-family: "Lilita One"; src: url(../fonts/lilita-one-400.woff2) format("woff2"); font-weight: 100 900; font-display: swap; }
+@font-face { font-family: "Nunito"; src: url(../fonts/nunito-800.woff2) format("woff2"); font-weight: 100 900; font-display: swap; }
+@font-face { font-family: "Poppins"; src: url(../fonts/poppins-700.woff2) format("woff2"); font-weight: 100 900; font-display: swap; }

@@ -1,0 +1,302 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#070a14">
+<title>Web Karaoke</title>
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="css/fonts.css">
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+
+<!-- ============ STAGE ============ -->
+<main id="stage" aria-label="Karaoke screen">
+  <div id="bg">
+    <video id="bgVideo" muted playsinline preload="auto"></video>
+    <div id="bgPhoto"><img alt=""><img alt=""></div>
+    <video id="bgCamera" muted playsinline autoplay></video>
+    <video id="songVideo" playsinline></video>
+    <canvas id="bgScene"></canvas>
+    <div id="bgFallback"></div>
+  </div>
+  <div id="shade"></div>
+
+  <div id="idle">
+    <div class="logo"><span class="mic">🎤</span> Web <b>Karaoke</b></div>
+    <p id="idleHint">Type a song number and press <kbd>Enter</kbd>, or press <kbd>S</kbd> to search.</p>
+    <div id="idleRemote" hidden>
+      <canvas id="idleQr" width="132" height="132"></canvas>
+      <div><b>Phone remote</b><br><span id="idleRemoteUrl"></span></div>
+    </div>
+  </div>
+
+  <div id="titleCard" hidden>
+    <div class="tc-number"></div>
+    <div class="tc-title"></div>
+    <div class="tc-artist"></div>
+  </div>
+
+  <div id="countdown" hidden></div>
+
+  <div id="lyrics" class="pos-bottom">
+    <div class="lyric-line" data-slot="0"></div>
+    <div class="lyric-line" data-slot="1"></div>
+  </div>
+
+  <div id="hud">
+    <div id="hudNow"></div>
+    <div id="hudRight">
+      <span id="hudKey" class="chip" hidden></span>
+      <span id="hudTempo" class="chip" hidden></span>
+      <span id="hudRemote" class="chip" hidden>📱 0</span>
+      <span id="hudQueue" class="chip" hidden></span>
+    </div>
+  </div>
+  <div id="progress"><div></div></div>
+
+  <div id="numberEntry" hidden>
+    <div class="ne-label">Song no.</div>
+    <div class="ne-digits"></div>
+    <div class="ne-song"></div>
+  </div>
+
+  <div id="toast" role="status" aria-live="polite"></div>
+</main>
+
+<!-- ============ DOCK ============ -->
+<nav id="dock" aria-label="Controls">
+  <div class="dock-group">
+    <button data-panel="songs" title="Search songs (S)"><i>🔎</i><span>Songs</span></button>
+    <button data-panel="queue" title="Reserved songs (Q)"><i>📋</i><span>Queue</span><em id="dockQueueCount"></em></button>
+    <button data-panel="media" title="Media player (M)"><i>🎬</i><span>Media</span></button>
+    <button data-panel="remote" title="Phone remote (R)"><i>📱</i><span>Remote</span></button>
+    <button data-panel="settings" title="Settings (O)"><i>⚙️</i><span>Settings</span></button>
+  </div>
+  <div class="dock-group">
+    <button data-act="pause" title="Play / pause (Space)"><i id="pauseIcon">⏯</i><span>Pause</span></button>
+    <button data-act="skip" title="Stop / next song (N)"><i>⏭</i><span>Next</span></button>
+    <button data-act="restart" title="Restart song"><i>⏮</i><span>Restart</span></button>
+  </div>
+  <div class="dock-group">
+    <button data-act="keyDown" title="Key down (-)"><i>♭</i><span>Key −</span></button>
+    <button data-act="keyReset" class="readout" title="Reset key"><b id="keyReadout">0</b><span>Key</span></button>
+    <button data-act="keyUp" title="Key up (+)"><i>♯</i><span>Key +</span></button>
+    <button data-act="tempoDown" title="Slower ([)"><i>🐢</i><span>Slower</span></button>
+    <button data-act="tempoReset" class="readout" title="Reset tempo"><b id="tempoReadout">100%</b><span>Tempo</span></button>
+    <button data-act="tempoUp" title="Faster (])"><i>🐇</i><span>Faster</span></button>
+    <button data-act="volDown" title="Volume down"><i>🔉</i><span>Vol −</span></button>
+    <button data-act="volReset" class="readout" title="Volume"><b id="volReadout">80</b><span>Volume</span></button>
+    <button data-act="volUp" title="Volume up"><i>🔊</i><span>Vol +</span></button>
+    <button data-act="fullscreen" title="Full screen (F)"><i>⛶</i><span>Full</span></button>
+    <button data-act="hideDock" title="Hide controls (H)"><i>▾</i><span>Hide</span></button>
+  </div>
+</nav>
+
+<div id="dockHandleWrap"><button id="dockHandle" hidden title="Show controls (H)">▴ Controls</button></div>
+
+<!-- ============ PANELS ============ -->
+<section class="panel" id="panel-songs" aria-label="Songs" hidden>
+  <header>
+    <h2>Songs</h2>
+    <input id="search" type="search" placeholder="Search number, title or artist…" autocomplete="off" spellcheck="false">
+    <select id="searchField" aria-label="Search in">
+      <option value="all">All</option>
+      <option value="title">Title</option>
+      <option value="artist">Artist</option>
+      <option value="number">Number</option>
+    </select>
+    <span id="songCount" class="muted"></span>
+    <button class="close" data-close title="Close (Esc)">✕</button>
+  </header>
+  <div class="list-help muted">Enter / click: reserve · <kbd>P</kbd> or ⇧ priority · ▶ play now</div>
+  <div id="songList" class="vlist" tabindex="0" role="listbox" aria-label="Song list"><div class="vlist-spacer"></div></div>
+  <div id="songEmpty" class="empty" hidden></div>
+</section>
+
+<section class="panel" id="panel-queue" aria-label="Queue" hidden>
+  <header>
+    <h2>Reserved songs</h2>
+    <span id="queueCount" class="muted"></span>
+    <button id="queueClear" class="small">Clear all</button>
+    <button class="close" data-close title="Close (Esc)">✕</button>
+  </header>
+  <ol id="queueList" class="rows"></ol>
+  <div id="queueEmpty" class="empty">No songs reserved. Type a song number or open <b>Songs</b>.</div>
+</section>
+
+<section class="panel" id="panel-media" aria-label="Media player" hidden>
+  <header>
+    <h2>Media player</h2>
+    <div class="tabs" role="tablist">
+      <button role="tab" data-media-tab="videos" aria-selected="true">Videos</button>
+      <button role="tab" data-media-tab="mp3s" aria-selected="false">Music</button>
+    </div>
+    <button class="close" data-close title="Close (Esc)">✕</button>
+  </header>
+  <ol id="mediaList" class="rows"></ol>
+  <div id="mediaEmpty" class="empty" hidden></div>
+</section>
+
+<section class="panel" id="panel-remote" aria-label="Phone remote" hidden>
+  <header>
+    <h2>Phone remote</h2>
+    <button class="close" data-close title="Close (Esc)">✕</button>
+  </header>
+  <div class="remote-box">
+    <canvas id="remoteQr" width="220" height="220"></canvas>
+    <div>
+      <p>Connect your phone to the same Wi-Fi, then scan the code or open:</p>
+      <p id="remoteUrls" class="urls"></p>
+      <p class="muted" id="remoteStatus"></p>
+      <p class="muted small">From the phone you can search, reserve songs, and change key, tempo and volume.</p>
+    </div>
+  </div>
+</section>
+
+<section class="panel" id="panel-settings" aria-label="Settings" hidden>
+  <header>
+    <h2>Settings</h2>
+    <button class="close" data-close title="Close (Esc)">✕</button>
+  </header>
+  <div class="settings">
+    <fieldset>
+      <legend>Library</legend>
+      <div class="row"><span>Folder</span><b id="setFolderName">None</b></div>
+      <div class="row muted small" id="setFolderStats"></div>
+      <div class="row">
+        <button id="setPickFolder">Choose folder…</button>
+        <button id="setRescan">Rescan</button>
+      </div>
+      <label class="row"><span>File names</span>
+        <select id="setNameOrder">
+          <option value="title-artist">Number - Title - Artist</option>
+          <option value="artist-title">Number - Artist - Title</option>
+        </select>
+      </label>
+    </fieldset>
+
+    <fieldset>
+      <legend>Sound</legend>
+      <label class="row"><span>Soundfont (.sf2)</span><select id="setSoundfont"></select></label>
+      <div class="row muted small" id="setSoundfontStatus"></div>
+      <label class="row"><span>Load another .sf2</span><input id="setSoundfontFile" type="file" accept=".sf2,.sf3,.dls"></label>
+      <label class="row"><span>Sound quality <em class="muted small" id="qualityValue"></em></span>
+        <select id="setQuality">
+          <option value="auto">Auto (fits this device)</option>
+          <option value="best">Best</option>
+          <option value="balanced">Balanced</option>
+          <option value="light">Light: for slow phones, no crackling</option>
+        </select>
+      </label>
+    </fieldset>
+
+    <fieldset>
+      <legend>Background</legend>
+      <label class="row"><span>Type</span>
+        <select id="setBgMode">
+          <option value="scene">Animated stage (built in)</option>
+          <option value="video">Background video (bgv)</option>
+          <option value="photo">Photo slideshow (bgphoto)</option>
+          <option value="camera">Live camera</option>
+          <option value="none">Plain</option>
+        </select>
+      </label>
+      <label class="row" id="rowScene"><span>Scene</span><select id="setScene">
+        <option value="stage">Stage lights</option>
+        <option value="spotlight">Spotlight</option>
+        <option value="concert">Concert crowd</option>
+        <option value="disco">Disco ball</option>
+        <option value="dancefloor">Dance floor</option>
+        <option value="retro">Retro neon</option>
+        <option value="bokeh">Soft lights</option>
+        <option value="waves">Sound waves</option>
+        <option value="aurora">Aurora</option>
+        <option value="confetti">Party confetti</option>
+        <option value="mix">Mix: a different one each song</option>
+      </select></label>
+      <label class="row" id="rowBgCat"><span>Video category</span><select id="setBgCategory"></select></label>
+      <label class="row" id="rowPhotoSec"><span>Photo every</span><select id="setPhotoSec">
+        <option value="5">5 s</option><option value="8">8 s</option><option value="12">12 s</option><option value="20">20 s</option>
+      </select></label>
+      <label class="row" id="rowCamera"><span>Camera</span><select id="setCamera"><option value="">Default</option></select></label>
+      <label class="row"><span>Darken background</span><input id="setShade" type="range" min="0" max="0.8" step="0.05"></label>
+    </fieldset>
+
+    <fieldset>
+      <legend>Lyrics</legend>
+      <label class="row"><span>Size</span><input id="setFontSize" type="range" min="3" max="10" step="0.25"></label>
+      <label class="row"><span>Font</span>
+        <select id="setFont">
+          <option value="party">Party (Baloo 2)</option>
+          <option value="bubbly">Bubbly (Fredoka)</option>
+          <option value="poster">Poster (Lilita One)</option>
+          <option value="friendly">Friendly (Nunito)</option>
+          <option value="clean">Clean (Poppins)</option>
+          <option value="sans">System sans</option>
+          <option value="serif">Serif</option>
+          <option value="condensed">Condensed</option>
+        </select>
+      </label>
+      <label class="row"><span>Position</span>
+        <select id="setPosition">
+          <option value="bottom">Bottom</option>
+          <option value="center">Middle</option>
+          <option value="top">Top</option>
+        </select>
+      </label>
+      <label class="row"><span>Not yet sung</span><input id="setColorBase" type="color"></label>
+      <label class="row"><span>Sung</span><input id="setColorSung" type="color"></label>
+      <label class="row"><span>Line layout</span>
+        <select id="setLineAlign">
+          <option value="stagger">Staggered (left, then right)</option>
+          <option value="center">Centered</option>
+          <option value="left">Left</option>
+        </select>
+      </label>
+      <label class="row"><span>Side margin <em class="muted small" id="sideValue"></em></span><input id="setSide" type="range" min="0" max="30" step="1"></label>
+      <label class="row"><span>Line spacing <em class="muted small" id="lineGapValue"></em></span><input id="setLineGap" type="range" min="0" max="2" step="0.05"></label>
+      <label class="row"><span>Outline</span><input id="setOutline" type="range" min="0" max="6" step="0.5"></label>
+      <label class="row"><span>Bold</span><input id="setBold" type="checkbox"></label>
+      <label class="row"><span>UPPERCASE</span><input id="setUpper" type="checkbox"></label>
+      <div class="lyric-preview" id="lyricPreview"><div class="lyric-line" data-slot="0"></div><div class="lyric-line" data-slot="1"></div></div>
+    </fieldset>
+
+    <fieldset>
+      <legend>Playback</legend>
+      <label class="row"><span>Show title before song</span><input id="setTitleCard" type="checkbox"></label>
+      <label class="row"><span>Countdown before lyrics</span><input id="setCountdown" type="checkbox"></label>
+      <label class="row"><span>Reset key and tempo each song</span><input id="setResetKey" type="checkbox"></label>
+    </fieldset>
+  </div>
+</section>
+
+<!-- ============ SETUP ============ -->
+<div id="setup" hidden>
+  <div class="setup-card">
+    <div class="logo"><span class="mic">🎤</span> Web <b>Karaoke</b></div>
+    <p>Choose your WebKaraoke folder. It uses the same layout as the Android app:</p>
+    <pre>WebKaraoke/
+├── base/      songs.pack + songs.idx (base songs)
+├── songs/     .kar .mid .mp3 (+ .lrc lyrics)
+├── sound/     .sf2 soundfonts
+├── videos/    .mp4 for the media player
+├── mp3s/      music for the media player
+├── bgv/       background videos (sub-folders = categories)
+├── bgphoto/   background photos
+└── assets/    countdown_0.png … countdown_4.png</pre>
+    <div class="setup-actions">
+      <button id="setupPick" class="primary">Choose folder</button>
+      <button id="setupReconnect" class="primary" hidden>Reconnect “<span></span>”</button>
+      <label id="setupFallback" class="button" hidden>Choose folder<input type="file" webkitdirectory multiple hidden></label>
+    </div>
+    <p class="muted small" id="setupNote">Your files stay on this computer. Nothing is uploaded.</p>
+  </div>
+</div>
+
+<div id="busy" hidden><div class="spinner"></div><span></span></div>
+
+<script type="module" src="js/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,387 @@
+// Web Karaoke local server.
+// Serves the app and relays messages between the main screen (TV/laptop)
+// and phone remotes on the same Wi-Fi. No external dependencies.
+//
+// It can also serve the song folder itself (for example from an Android phone
+// running Termux), so any browser on the Wi-Fi can play the songs:
+//   node server.js /path/to/WebKaraoke
+// Without a path it looks for a WebKaraoke folder in the usual phone/PC places.
+"use strict";
+
+const http = require("node:http");
+const fs = require("node:fs");
+const path = require("node:path");
+const os = require("node:os");
+const zlib = require("node:zlib");
+
+const PORT = Number(process.env.PORT) || 8080;
+const ROOT = path.join(__dirname, "public");
+
+const MIME = {
+  ".html": "text/html; charset=utf-8",
+  ".js": "text/javascript; charset=utf-8",
+  ".mjs": "text/javascript; charset=utf-8",
+  ".css": "text/css; charset=utf-8",
+  ".json": "application/json; charset=utf-8",
+  ".svg": "image/svg+xml",
+  ".woff2": "font/woff2",
+  ".png": "image/png",
+  ".jpg": "image/jpeg",
+  ".jpeg": "image/jpeg",
+  ".webp": "image/webp",
+  ".gif": "image/gif",
+  ".bmp": "image/bmp",
+  ".ico": "image/x-icon",
+  ".webmanifest": "application/manifest+json",
+  ".mp4": "video/mp4",
+  ".m4v": "video/mp4",
+  ".webm": "video/webm",
+  ".mkv": "video/x-matroska",
+  ".mov": "video/quicktime",
+  ".avi": "video/x-msvideo",
+  ".mp3": "audio/mpeg",
+  ".m4a": "audio/mp4",
+  ".aac": "audio/aac",
+  ".ogg": "audio/ogg",
+  ".wav": "audio/wav",
+  ".flac": "audio/flac",
+  ".wma": "audio/x-ms-wma",
+  ".mid": "audio/midi",
+  ".midi": "audio/midi",
+  ".kar": "audio/midi",
+  ".lrc": "text/plain; charset=utf-8",
+};
+
+// ---- song folder served from this machine ---------------------------------
+const SONG_DIRS = ["songs", "sound", "videos", "mp3s", "bgv", "bgphoto", "assets"];
+
+function findSongDir() {
+  const given = process.argv[2] || process.env.KARAOKE_DIR;
+  const home = os.homedir();
+  const candidates = given
+    ? [given]
+    : [
+        path.join(home, "storage", "shared", "WebKaraoke"), // Termux on Android
+        "/storage/emulated/0/WebKaraoke",
+        "/sdcard/WebKaraoke",
+        path.join(__dirname, "WebKaraoke"),
+        path.join(home, "WebKaraoke"),
+        path.join(home, "Music", "WebKaraoke"),
+      ];
+  for (const dir of candidates) {
+    try {
+      if (fs.statSync(dir).isDirectory()) return path.resolve(dir);
+    } catch {
+      /* not here */
+    }
+  }
+  if (given) console.warn(`  Song folder not found: ${given}`);
+  return null;
+}
+
+const songDir = findSongDir();
+let fileList = null; // cached [{ path, size }]
+
+// Optional folder of additional songs (3rd argument or KARAOKE_EXTRA), listed as extra/…
+const extraDir = (() => {
+  const d = process.argv[3] || process.env.KARAOKE_EXTRA;
+  try {
+    return d && fs.statSync(d).isDirectory() ? path.resolve(d) : null;
+  } catch {
+    return null;
+  }
+})();
+
+// Base song pack made by pack-songs.mjs: <song folder>/base/songs.idx + songs.pack
+const packFile = (name) => (songDir ? path.join(songDir, "base", name) : null);
+
+function scanSongDir() {
+  const out = [];
+  const walk = (dir, rel, depth) => {
+    if (depth > 6) return;
+    let items;
+    try {
+      items = fs.readdirSync(dir, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const it of items) {
+      if (it.name.startsWith(".")) continue;
+      const r = rel ? `${rel}/${it.name}` : it.name;
+      const full = path.join(dir, it.name);
+      if (it.isDirectory()) {
+        if (depth > 0 || SONG_DIRS.includes(it.name.toLowerCase())) walk(full, r, depth + 1);
+      } else if (depth > 0) {
+        try {
+          out.push({ path: r, size: fs.statSync(full).size });
+        } catch {
+          /* unreadable */
+        }
+      }
+    }
+  };
+  walk(songDir, "", 0);
+  // An extra folder inside the song folder is already listed: do not list it twice.
+  const inside = extraDir && (extraDir.toLowerCase() + path.sep).startsWith(songDir.toLowerCase() + path.sep);
+  if (extraDir && !inside) walk(extraDir, "extra", 1);
+  fileList = out;
+  return out;
+}
+
+// ---- shared state ----------------------------------------------------------
+let library = []; // [[number, title, artist], ...] posted by the main screen
+let libraryVersion = 0;
+let libraryGz = null;
+let libraryDigits = 0;
+let playerState = {}; // now playing, queue, key, volume ... posted by the main screen
+const screens = new Set(); // SSE clients: main screens
+const remotes = new Set(); // SSE clients: phone remotes
+
+function lanAddresses() {
+  const out = [];
+  for (const list of Object.values(os.networkInterfaces())) {
+    for (const a of list || []) {
+      if (a.family === "IPv4" && !a.internal) out.push(a.address);
+    }
+  }
+  return out;
+}
+
+function send(set, event, data) {
+  const payload = `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
+  for (const res of set) res.write(payload);
+}
+
+function readBody(req, limit = 50 * 1024 * 1024) {
+  return new Promise((resolve, reject) => {
+    let size = 0;
+    const chunks = [];
+    req.on("data", (c) => {
+      size += c.length;
+      if (size > limit) {
+        reject(new Error("Body too large"));
+        req.destroy();
+      } else chunks.push(c);
+    });
+    req.on("end", () => {
+      try {
+        resolve(JSON.parse(Buffer.concat(chunks).toString("utf8") || "{}"));
+      } catch (e) {
+        reject(e);
+      }
+    });
+    req.on("error", reject);
+  });
+}
+
+function json(res, code, obj) {
+  res.writeHead(code, { "Content-Type": MIME[".json"], "Cache-Control": "no-store" });
+  res.end(JSON.stringify(obj));
+}
+
+/** Sends a file, with HTTP Range support so videos and songs can seek. */
+function sendFile(req, res, file, cache = "no-cache") {
+  fs.stat(file, (err, st) => {
+    if (err || !st.isFile()) return json(res, 404, { error: "Not found" });
+    const headers = {
+      "Content-Type": MIME[path.extname(file).toLowerCase()] || "application/octet-stream",
+      "Cache-Control": cache,
+      "Accept-Ranges": "bytes",
+    };
+    const range = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range || "");
+    if (range && st.size > 0) {
+      let start = range[1] === "" ? st.size - Number(range[2]) : Number(range[1]);
+      let end = range[1] !== "" && range[2] !== "" ? Number(range[2]) : st.size - 1;
+      start = Math.max(0, start);
+      end = Math.min(end, st.size - 1);
+      if (start > end) {
+        res.writeHead(416, { "Content-Range": `bytes */${st.size}` });
+        return res.end();
+      }
+      res.writeHead(206, { ...headers, "Content-Range": `bytes ${start}-${end}/${st.size}`, "Content-Length": end - start + 1 });
+      if (req.method === "HEAD") return res.end();
+      return fs.createReadStream(file, { start, end }).pipe(res);
+    }
+    res.writeHead(200, { ...headers, "Content-Length": st.size });
+    if (req.method === "HEAD") return res.end();
+    fs.createReadStream(file).pipe(res);
+  });
+}
+
+function safeJoin(base, rel) {
+  const file = path.normalize(path.join(base, rel));
+  return file === base || file.startsWith(base + path.sep) ? file : null;
+}
+
+function serveStatic(req, res, pathname) {
+  if (pathname === "/") pathname = "/index.html";
+  if (pathname === "/remote") pathname = "/remote.html";
+  const file = safeJoin(ROOT, decodeURIComponent(pathname));
+  if (!file) return json(res, 403, { error: "Forbidden" });
+  sendFile(req, res, file);
+}
+
+const server = http.createServer(async (req, res) => {
+  const url = new URL(req.url, "http://localhost");
+  const p = url.pathname;
+
+  try {
+    // Server-sent event stream. role=screen for the main screen, role=remote for phones.
+    if (p === "/api/events" && req.method === "GET") {
+      const role = url.searchParams.get("role") === "screen" ? "screen" : "remote";
+      res.writeHead(200, {
+        "Content-Type": "text/event-stream",
+        "Cache-Control": "no-store",
+        Connection: "keep-alive",
+      });
+      res.write(": connected\n\n");
+      const set = role === "screen" ? screens : remotes;
+      set.add(res);
+      if (role === "remote") {
+        res.write(`event: state\ndata: ${JSON.stringify(playerState)}\n\n`);
+        res.write(`event: library\ndata: ${JSON.stringify({ version: libraryVersion })}\n\n`);
+      }
+      send(screens, "remotes", { count: remotes.size });
+      const ping = setInterval(() => res.write(": ping\n\n"), 20000);
+      req.on("close", () => {
+        clearInterval(ping);
+        set.delete(res);
+        send(screens, "remotes", { count: remotes.size });
+      });
+      return;
+    }
+
+    // Phone remote -> main screen command.
+    if (p === "/api/command" && req.method === "POST") {
+      const cmd = await readBody(req, 64 * 1024);
+      if (!screens.size) return json(res, 503, { error: "The main screen is not open." });
+      send(screens, "command", cmd);
+      return json(res, 200, { ok: true });
+    }
+
+    // Main screen -> remotes: current state.
+    if (p === "/api/state" && req.method === "POST") {
+      playerState = await readBody(req, 1024 * 1024);
+      send(remotes, "state", playerState);
+      return json(res, 200, { ok: true });
+    }
+
+    if (p === "/api/library") {
+      if (req.method === "POST") {
+        const body = await readBody(req);
+        library = Array.isArray(body.songs) ? body.songs : [];
+        libraryDigits = Number(body.digits) || 0;
+        libraryVersion++;
+        send(remotes, "library", { version: libraryVersion });
+        return json(res, 200, { ok: true, count: library.length });
+      }
+      // Tens of thousands of songs: send it compressed (cached per version).
+      if (libraryGz?.version !== libraryVersion) {
+        libraryGz = { version: libraryVersion, body: zlib.gzipSync(JSON.stringify({ version: libraryVersion, digits: libraryDigits, songs: library })) };
+      }
+      if (/\bgzip\b/.test(req.headers["accept-encoding"] || "")) {
+        res.writeHead(200, { "Content-Type": MIME[".json"], "Content-Encoding": "gzip", "Cache-Control": "no-store" });
+        return res.end(libraryGz.body);
+      }
+      return json(res, 200, { version: libraryVersion, digits: libraryDigits, songs: library });
+    }
+
+    if (p === "/api/info") {
+      return json(res, 200, { port: PORT, addresses: lanAddresses(), remotes: remotes.size, songFolder: !!songDir });
+    }
+
+    // Song folder on this machine.
+    if (p === "/api/files") {
+      if (!songDir) return json(res, 404, { error: "This server has no song folder." });
+      const files = !fileList || url.searchParams.has("rescan") ? scanSongDir() : fileList;
+      return json(res, 200, { name: path.basename(songDir), files });
+    }
+    if (p.startsWith("/media/") && (req.method === "GET" || req.method === "HEAD")) {
+      if (!songDir) return json(res, 404, { error: "Not found" });
+      let rel;
+      try {
+        rel = decodeURIComponent(p.slice("/media/".length));
+      } catch {
+        return json(res, 400, { error: "Bad path" });
+      }
+      const file = extraDir && rel.startsWith("extra/") ? safeJoin(extraDir, rel.slice(6)) : safeJoin(songDir, rel);
+      if (!file) return json(res, 403, { error: "Forbidden" });
+      return sendFile(req, res, file, "private, max-age=3600");
+    }
+
+    // Base song pack: the list, and single songs, sent still gzip-compressed (the browser unpacks).
+    if (p === "/api/pack/index" && req.method === "GET") {
+      const f = packFile("songs.idx");
+      let st;
+      try {
+        st = f && fs.statSync(f);
+      } catch {}
+      if (!st) return json(res, 404, { error: "No song pack" });
+      const etag = `"${st.size}-${Math.floor(st.mtimeMs)}"`;
+      if (req.headers["if-none-match"] === etag) {
+        res.writeHead(304, { ETag: etag });
+        return res.end();
+      }
+      res.writeHead(200, {
+        "Content-Type": "text/plain; charset=utf-8", "Content-Encoding": "gzip",
+        "Content-Length": st.size, "Cache-Control": "no-cache", ETag: etag,
+      });
+      return fs.createReadStream(f).pipe(res);
+    }
+    if (p === "/api/pack/song" && req.method === "GET") {
+      const f = packFile("songs.pack");
+      const o = Number(url.searchParams.get("o")), l = Number(url.searchParams.get("l"));
+      let st;
+      try {
+        st = f && fs.statSync(f);
+      } catch {}
+      if (!st) return json(res, 404, { error: "No song pack" });
+      if (!Number.isSafeInteger(o) || !Number.isSafeInteger(l) || o < 0 || l <= 0 || l > 16 << 20 || o + l > st.size) {
+        return json(res, 400, { error: "Bad range" });
+      }
+      res.writeHead(200, {
+        "Content-Type": "audio/midi", "Content-Encoding": "gzip",
+        "Content-Length": l, "Cache-Control": "private, max-age=86400",
+      });
+      return fs.createReadStream(f, { start: o, end: o + l - 1 }).pipe(res);
+    }
+
+    if (req.method === "GET" || req.method === "HEAD") return serveStatic(req, res, p);
+    json(res, 405, { error: "Method not allowed" });
+  } catch (e) {
+    json(res, 400, { error: String(e.message || e) });
+  }
+});
+
+// Watch the song folder while a screen is open; tell screens when files change.
+let filesSig = null;
+setInterval(() => {
+  if (!songDir || !screens.size) return;
+  let idx = "";
+  try {
+    const st = fs.statSync(packFile("songs.idx"));
+    idx = `${st.size}-${st.mtimeMs}`;
+  } catch {}
+  const sig = JSON.stringify(scanSongDir()) + "|" + idx;
+  if (filesSig !== null && filesSig !== sig) send(screens, "files", {});
+  filesSig = sig;
+}, 10000);
+
+server.listen(PORT, "0.0.0.0", () => {
+  console.log("\n  Web Karaoke is running\n");
+  if (songDir) {
+    const n = scanSongDir().filter((f) => f.path.toLowerCase().startsWith("songs/")).length;
+    console.log(`  Song folder:  ${songDir}  (${n} files in songs/)`);
+    if (fs.existsSync(packFile("songs.idx"))) console.log("  Base pack:    base/songs.pack");
+    if (extraDir) console.log(`  Extra songs:  ${extraDir}`);
+    console.log("  Any browser on this Wi-Fi can open the main screen:\n");
+  } else {
+    console.log("  No song folder on this server: the main screen will ask for one.\n");
+  }
+  console.log(`  Main screen:  http://localhost:${PORT}`);
+  for (const ip of lanAddresses()) {
+    if (songDir) console.log(`  Main screen:  http://${ip}:${PORT}`);
+    console.log(`  Phone remote: http://${ip}:${PORT}/remote`);
+  }
+  console.log("\n  Press Ctrl+C to stop.\n");
+});
