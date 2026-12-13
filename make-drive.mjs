@@ -1,7 +1,10 @@
-// Prepares a WebKaraoke folder for Google Drive: everything to upload, in one folder.
+// Packs a WebKaraoke folder for other phones.
+//
+//   npm run zip -- "D:\SONGHUB\WebKaraoke"
+//     One WebKaraoke.zip with everything. On the phone: Import zip (or one Drive link).
 //
 //   npm run drive -- "D:\SONGHUB\WebKaraoke"
-//
+//     Separate files for Google Drive, so a change means re-uploading only that part:
 // Makes "<folder>-drive" next to it with:
 //   songs.pack, songs.idx       the base pack (linked, not copied, when on the same drive)
 //   *.sf2 / *.sf3               your soundfonts
@@ -11,18 +14,20 @@
 // Then: upload these files to Drive, share each with "Anyone with the link", paste the
 // links into links.txt, upload links.txt too and share it. In the app: Download files →
 // paste the link to links.txt (or paste all the file links directly).
-import { createReadStream, createWriteStream, existsSync, linkSync, copyFileSync, mkdirSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { createReadStream, createWriteStream, existsSync, linkSync, copyFileSync, mkdirSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, relative, sep } from "node:path";
 import { crc32 } from "node:zlib";
 import { once } from "node:events";
 
-const src = process.argv[2]?.replace(/[\\/]+$/, "");
+const args = process.argv.slice(2);
+const one = args.includes("--one");
+const src = args.find((a) => !a.startsWith("--"))?.replace(/[\\/]+$/, "");
 if (!src || !existsSync(src)) {
-  console.error('Usage: npm run drive -- "<your WebKaraoke folder>"');
+  console.error(`Usage: npm run ${one ? "zip" : "drive"} -- "<your WebKaraoke folder>"`);
   process.exit(1);
 }
 const out = join(dirname(src), basename(src) + "-drive");
-mkdirSync(out, { recursive: true });
+if (!one) mkdirSync(out, { recursive: true });
 const ZIP_FOLDERS = ["songs", "bgv", "bgphoto", "videos", "mp3s", "assets"];
 const made = [];
 
@@ -57,14 +62,20 @@ async function zipFolder(name) {
   const files = existsSync(dir) ? filesIn(dir) : [];
   const dest = join(out, `${name}.zip`);
   if (!files.length) return rmSync(dest, { force: true });
-  const ws = createWriteStream(dest);
+  await zipFiles(dest, files);
+  made.push(dest);
+  console.log(`  ${name}.zip: ${files.length} files`);
+}
+
+async function zipFiles(dest, files) {
+  const ws = createWriteStream(dest + ".tmp");
   const write = async (buf) => { if (!ws.write(buf)) await once(ws, "drain"); };
   const central = [];
   let offset = 0;
   for (const f of files) {
     const nameBuf = Buffer.from(relative(src, f).split(sep).join("/"), "utf8");
     const size = statSync(f).size;
-    if (size >= 0xffffffff || offset >= 0xffffffff) throw new Error(`${name}.zip would be over 4 GB: split the folder.`);
+    if (size >= 0xffffffff || offset + size >= 0xffffffff) throw new Error(`${basename(dest)} would be over 4 GB. Use "npm run drive" (separate files) instead.`);
     let crc = 0;
     for await (const chunk of createReadStream(f)) crc = crc32(chunk, crc);
     const head = Buffer.alloc(30);
@@ -92,8 +103,19 @@ async function zipFolder(name) {
   await write(end);
   ws.end();
   await once(ws, "finish");
-  made.push(dest);
-  console.log(`  ${name}.zip: ${files.length} files`);
+  rmSync(dest, { force: true });
+  renameSync(dest + ".tmp", dest);
+}
+
+if (one) {
+  const dest = join(dirname(src), "WebKaraoke.zip");
+  const files = ["base", "sound", ...ZIP_FOLDERS].flatMap((d) => (existsSync(join(src, d)) ? filesIn(join(src, d)) : []));
+  if (!files.length) throw new Error("Nothing to pack: no base/, sound/, songs/… in " + src);
+  console.log(`Packing ${files.length} files…`);
+  await zipFiles(dest, files);
+  console.log(`\nMade ${dest} (${(statSync(dest).size / 1e6).toFixed(0)} MB).`);
+  console.log("Copy it to the phone (or upload it to Drive), then in the app: Import zip (or Download files with its link).");
+  process.exit(0);
 }
 
 for (const f of ["songs.pack", "songs.idx"]) if (existsSync(join(src, "base", f))) place(join(src, "base", f));

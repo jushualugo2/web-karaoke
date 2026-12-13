@@ -105,6 +105,53 @@ public final class Downloader {
         thread.start();
     }
 
+    /** Opens the zip to import (called on the worker thread). */
+    public interface Source {
+        InputStream open() throws IOException;
+    }
+
+    /** Unpacks a zip the user picked (e.g. WebKaraoke.zip) into the WebKaraoke folder, in the background. */
+    public static synchronized void importZip(final Source source, final String name, final long size, final File root, final Runnable onDone) {
+        if (isRunning()) return;
+        cancel = false;
+        state = "running";
+        message = "Unpacking " + name + "…";
+        current = name;
+        filesDone = filesSkipped = 0;
+        filesTotal = 1;
+        bytesDone = 0;
+        bytesTotal = Math.max(0, size);
+        thread = new Thread(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    if (!root.isDirectory() && !root.mkdirs()) throw new IOException("Cannot create " + root);
+                    try (InputStream in = source.open()) {
+                        if (in == null) throw new IOException("Cannot open " + name);
+                        int n = unzip(in, root, root.getCanonicalPath(), true);
+                        if (n == 0) throw new IOException(name + " has no WebKaraoke folders inside (like base/, songs/, bgv/).");
+                        filesDone = 1;
+                        state = "done";
+                        message = "Imported " + n + " file" + (n == 1 ? "" : "s") + " from " + name;
+                    }
+                } catch (Throwable e) {
+                    state = cancel ? "cancelled" : "error";
+                    message = cancel ? "Stopped. Import again to finish." : String.valueOf(e.getMessage() != null ? e.getMessage() : e);
+                } finally {
+                    current = "";
+                    if (onDone != null) {
+                        try {
+                            onDone.run();
+                        } catch (Throwable ignored) {
+                        }
+                    }
+                }
+            }
+        }, "karaoke-import");
+        thread.setDaemon(true);
+        thread.start();
+    }
+
     public static void cancel() {
         cancel = true;
     }
@@ -364,9 +411,36 @@ public final class Downloader {
 
     /** Unpacks a zip into the WebKaraoke folder; only entries inside the known sub-folders. */
     private static void unzip(File zip, File root, String rootPath) throws IOException {
+        int count;
+        try (InputStream raw = new java.io.FileInputStream(zip)) {
+            count = unzip(raw, root, rootPath, false);
+        }
+        if (count == 0) throw new IOException(zip.getName() + " has no files in WebKaraoke folders (like bgv/ or songs/).");
+    }
+
+    /**
+     * Unpacks from a stream. With progress, bytes read count towards bytesDone. Files already
+     * present with the same size are kept (so a stopped import continues quickly).
+     */
+    static int unzip(InputStream raw, File root, String rootPath, final boolean progress) throws IOException {
         byte[] buf = new byte[256 * 1024];
         int count = 0;
-        try (ZipInputStream in = new ZipInputStream(new java.io.BufferedInputStream(new java.io.FileInputStream(zip), 1 << 16))) {
+        InputStream counted = new java.io.FilterInputStream(new java.io.BufferedInputStream(raw, 1 << 16)) {
+            @Override
+            public int read() throws IOException {
+                int b = super.read();
+                if (b >= 0 && progress) bytesDone++;
+                return b;
+            }
+
+            @Override
+            public int read(byte[] b, int off, int len) throws IOException {
+                int n = super.read(b, off, len);
+                if (n > 0 && progress) bytesDone += n;
+                return n;
+            }
+        };
+        try (ZipInputStream in = new ZipInputStream(counted)) {
             ZipEntry e;
             while ((e = in.getNextEntry()) != null) {
                 check();
@@ -376,17 +450,25 @@ public final class Downloader {
                 if (!f.getCanonicalPath().startsWith(rootPath + File.separator)) continue;
                 File dir = f.getParentFile();
                 if (dir != null && !dir.isDirectory() && !dir.mkdirs()) throw new IOException("Cannot create " + dir);
+                count++;
+                if (e.getSize() >= 0 && f.isFile() && f.length() == e.getSize()) {
+                    if (progress) current = path;
+                    continue; // already here
+                }
+                if (progress) current = path;
                 File part = new File(f.getPath() + ".part");
                 try (OutputStream out = new FileOutputStream(part)) {
                     int n;
-                    while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+                    while ((n = in.read(buf)) > 0) {
+                        check();
+                        out.write(buf, 0, n);
+                    }
                 }
                 if (f.exists()) f.delete();
                 if (!part.renameTo(f)) throw new IOException("Cannot save " + f);
-                count++;
             }
         }
-        if (count == 0) throw new IOException(zip.getName() + " has no files in WebKaraoke folders (like bgv/ or songs/).");
+        return count;
     }
 
     private static Set<String> readUnpacked(File work) {

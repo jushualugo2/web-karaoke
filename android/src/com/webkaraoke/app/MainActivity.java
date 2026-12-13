@@ -37,6 +37,7 @@ public class MainActivity extends Activity {
     private boolean loaded;
     private static final int PICK_FOLDER = 41;
     private static final int PICK_EXTRA = 42;
+    private static final int PICK_ZIP = 43;
 
     /** Folder picker result (a document tree) to a real path the server can read with file access. */
     static String treeToPath(Uri tree) {
@@ -51,6 +52,10 @@ public class MainActivity extends Activity {
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == PICK_ZIP) {
+            if (resultCode == RESULT_OK && data != null && data.getData() != null) startImport(data.getData());
+            return;
+        }
         if ((requestCode != PICK_FOLDER && requestCode != PICK_EXTRA) || resultCode != RESULT_OK || data == null || data.getData() == null) return;
         String path;
         try {
@@ -177,6 +182,36 @@ public class MainActivity extends Activity {
                 | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY | View.SYSTEM_UI_FLAG_LAYOUT_STABLE
                 | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
                 : View.SYSTEM_UI_FLAG_VISIBLE);
+    }
+
+    /** Unpacks the picked zip into the WebKaraoke folder (Downloader shows the progress). */
+    private void startImport(final Uri uri) {
+        String name = "zip";
+        long size = -1;
+        try (android.database.Cursor c = getContentResolver().query(uri, null, null, null, null)) {
+            if (c != null && c.moveToFirst()) {
+                int n = c.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME);
+                int s = c.getColumnIndex(android.provider.OpenableColumns.SIZE);
+                if (n >= 0 && !c.isNull(n)) name = c.getString(n);
+                if (s >= 0 && !c.isNull(s)) size = c.getLong(s);
+            }
+        } catch (Exception ignored) {
+        }
+        KaraokeServer srv = KaraokeService.server;
+        File root = srv != null && srv.getSongDir() != null ? srv.getSongDir() : KaraokeService.findSongDir(this);
+        final android.content.Context app = getApplicationContext();
+        Downloader.importZip(new Downloader.Source() {
+            @Override
+            public java.io.InputStream open() throws java.io.IOException {
+                return app.getContentResolver().openInputStream(uri);
+            }
+        }, name, size, root, new Runnable() {
+            @Override
+            public void run() {
+                KaraokeService.rescan(app);
+            }
+        });
+        if (loaded) web.evaluateJavascript("window.onImportStarted && onImportStarted()", null);
     }
 
     /** Creates the WebKaraoke folder with its sub-folders. Returns the path or "error". */
@@ -324,6 +359,28 @@ public class MainActivity extends Activity {
                 @Override
                 public void run() {
                     KaraokeService.rescan(app);
+                }
+            });
+            return "ok";
+        }
+
+        /** Lets the user pick a zip (e.g. WebKaraoke.zip) to unpack into the WebKaraoke folder. */
+        @JavascriptInterface
+        public String importZip() {
+            if (!hasStorageAccess()) return "Allow file access first";
+            if (Downloader.isRunning()) return "Wait for the current download to finish";
+            runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                    Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+                    i.addCategory(Intent.CATEGORY_OPENABLE);
+                    i.setType("*/*");
+                    i.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"application/zip", "application/x-zip-compressed", "application/octet-stream"});
+                    try {
+                        startActivityForResult(i, PICK_ZIP);
+                    } catch (Exception e) {
+                        web.evaluateJavascript("alert('This device has no file picker.')", null);
+                    }
                 }
             });
             return "ok";

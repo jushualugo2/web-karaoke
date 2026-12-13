@@ -124,6 +124,7 @@
     <button class="item alert" id="grant" hidden><i>🔓</i><span class="txt"><b>Allow file access</b><small id="grantHint">Needed to read your songs</small></span><span class="go">›</span></button>
     <button class="item alert" id="create" hidden><i>✨</i><span class="txt"><b>Create WebKaraoke folder</b><small>In internal storage</small></span><span class="go">›</span></button>
 
+    <button class="item" id="importItem"><i>📦</i><span class="txt"><b>Import zip</b><small id="importSub">Unpack WebKaraoke.zip into the folder</small></span><span class="go">›</span></button>
     <button class="item" id="dlItem"><i>⬇️</i><span class="txt"><b>Download files</b><small id="dlSub">Songs, soundfonts, backgrounds</small></span><span class="go">›</span></button>
     <div id="dlBox" hidden>
       <textarea id="dlUrl" rows="2" placeholder="Paste your Google Drive link to links.txt, or the file links" autocomplete="off" spellcheck="false"></textarea>
@@ -269,7 +270,7 @@ function dlShow(st) {
   $("#dlGo").textContent = running ? "Stop" : "Download";
   $("#dlUrl").disabled = running;
   $("#dlBar").hidden = !running && st.state !== "done";
-  const pct = st.bytesTotal ? Math.min(100, (st.bytesDone / st.bytesTotal) * 100) : st.state === "done" ? 100 : 0;
+  const pct = st.state === "done" ? 100 : st.bytesTotal ? Math.min(100, (st.bytesDone / st.bytesTotal) * 100) : 0;
   $("#dlBar i").style.width = pct + "%";
   const msg = $("#dlMsg");
   msg.className = st.state === "error" ? "err" : st.state === "done" ? "ok" : "";
@@ -288,6 +289,13 @@ function dlPoll() {
     if (st.state === "done") { lastKey = ""; refresh(); countSongs(true); }
   }
 }
+$("#importItem").onclick = () => {
+  if (!A?.importZip) return;
+  const r = A.importZip();
+  if (r !== "ok") alert(r);
+};
+// The zip was picked: show progress in the download box.
+window.onImportStarted = () => { $("#dlBox").hidden = false; clearTimeout(dlTimer); dlPoll(); };
 $("#dlItem").onclick = () => {
   const box = $("#dlBox");
   box.hidden = !box.hidden;

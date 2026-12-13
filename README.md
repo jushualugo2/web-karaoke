@@ -32,6 +32,14 @@ On an Android TV box the app shows up on the TV home screen and can be the scree
 To rebuild after changing the code: `npm run apk`. This needs JDK 17+ and the Android SDK, but not Gradle or internet.
 The signing key is created once in `android/keystore/`. Keep it, because updates to an installed app must be signed with the same key.
 
+## Copy everything to another phone in one zip
+
+1. On the PC: `npm run zip -- "D:\path\to\WebKaraoke"`. This makes `WebKaraoke.zip` next to the folder (base pack, soundfonts, songs, backgrounds).
+2. Get the zip onto the phone any way you like: USB cable, the Google Drive app, Bluetooth, a memory card.
+3. In the app: **Import zip** and pick it. It is unpacked into the WebKaraoke folder; files already there are kept.
+
+Or upload `WebKaraoke.zip` to Google Drive, share it with **Anyone with the link**, and paste that one link into **Download files**.
+
 ## Download files into the app (Google Drive)
 
 The app's **Download files** button fills the WebKaraoke folder from Google Drive, so a new phone is ready
