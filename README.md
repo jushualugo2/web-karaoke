@@ -19,11 +19,11 @@ To use a phone as a remote, connect it to the same Wi-Fi and scan the QR code on
 
 ## Android app (APK)
 
-`WebKaraoke.apk` runs the whole thing on an Android phone or Android TV box. You don't need Termux.
+`WebKaraoke.apk` runs the whole thing on an Android phone or Android TV box. Install it and it's ready to go.
 
 1. Copy `WebKaraoke.apk` to the phone and open it. Allow "Install unknown apps" for your file manager when asked.
-2. Open **Web Karaoke**, tap **Allow access to files**, and turn on "Allow access to manage all files".
-3. Tap **Create the WebKaraoke folder**, then put songs and an `.sf2` soundfont in it.
+2. Open **Web Karaoke**. The first time, it opens the file access screen: turn on "Allow access to manage all files" and go back.
+3. The app creates the **WebKaraoke** folder in internal storage by itself. Put songs and an `.sf2`/`.sf3` soundfont in it.
 4. The app shows an address and QR code. Open the address on the TV browser, or tap **Karaoke screen on this device**.
 
 The server keeps running in the background while its notification shows. Stop it from the notification or the app.
@@ -32,49 +32,9 @@ On an Android TV box the app shows up on the TV home screen and can be the scree
 To rebuild after changing the code: `npm run apk`. This needs JDK 17+ and the Android SDK, but not Gradle or internet.
 The signing key is created once in `android/keystore/`. Keep it, because updates to an installed app must be signed with the same key.
 
-## Use an Android phone as the server (Termux)
-
-The phone keeps the songs and runs the server. The TV, laptop or tablet opens the karaoke
-screen in its browser. Other phones can join as remotes.
-
-**One-time setup on the phone**
-
-1. Install **Termux** from F-Droid (https://f-droid.org/packages/com.termux/). The Play Store version is out of date.
-2. In Termux run:
-   ```
-   pkg update
-   pkg install nodejs unzip
-   termux-setup-storage
-   ```
-   Allow the storage permission when Android asks.
-3. On the PC run `npm run pack-phone`, then copy `web-karaoke-phone.zip` to the phone's **Download** folder.
-4. In Termux:
-   ```
-   unzip -o ~/storage/shared/Download/web-karaoke-phone.zip -d ~/web-karaoke
-   ```
-5. Put your songs in a folder called **WebKaraoke** in the phone's internal storage (same layout as below).
-
-**Every time**
-
-```
-bash ~/web-karaoke/start-phone.sh
-```
-
-Termux prints addresses such as `http://192.168.1.23:8080`. Open that on the TV or laptop browser, on the
-same Wi-Fi. If the phone shares its own hotspot, the TV joins the hotspot and the address is usually
-`http://192.168.43.1:8080` or similar. If the songs are somewhere else, add the path:
-`bash ~/web-karaoke/start-phone.sh /sdcard/Music/Karaoke`.
-
-Notes for this setup:
-
-- Plain `http://` addresses (anything except `localhost`) use a backup MIDI synthesizer that runs in the page.
-  It sounds the same, but on a slow TV box very busy songs may crackle.
-- The **live camera** background needs `localhost` or `https://`, so it does not work from the phone's address.
-- Keep Termux open, or keep its notification on, while singing.
-
 ## Your karaoke folder
 
-Same layout as the Android app:
+The Android app creates this for you:
 
 ```
 WebKaraoke/

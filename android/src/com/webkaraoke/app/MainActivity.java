@@ -137,6 +137,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        autoSetup();
         if (loaded) web.evaluateJavascript("window.onAndroidResume && onAndroidResume()", null);
     }
 
@@ -178,6 +179,39 @@ public class MainActivity extends Activity {
                 : View.SYSTEM_UI_FLAG_VISIBLE);
     }
 
+    /** Creates the WebKaraoke folder with its sub-folders. Returns the path or "error". */
+    String createFolders() {
+        File root = KaraokeService.findSongDir(this);
+        String[] subs = {"base", "songs", "sound", "videos", "mp3s", "bgv", "bgphoto", "assets"};
+        boolean ok = root.isDirectory() || root.mkdirs();
+        for (String s : subs) {
+            File f = new File(root, s);
+            ok &= f.isDirectory() || f.mkdirs();
+        }
+        KaraokeService.rescan(this);
+        return ok ? root.getAbsolutePath() : "error";
+    }
+
+    /**
+     * Ready to go with no setup: on first launch ask for file access, and once it is
+     * allowed create the WebKaraoke folder if there is none.
+     */
+    private void autoSetup() {
+        SharedPreferences p = getSharedPreferences("settings", MODE_PRIVATE);
+        if (!hasStorageAccess()) {
+            if (!p.getBoolean("askedStorage", false)) {
+                p.edit().putBoolean("askedStorage", true).apply();
+                new Bridge().requestStorage();
+            }
+            return;
+        }
+        if (!p.getBoolean("autoCreated", false)) {
+            p.edit().putBoolean("autoCreated", true).apply();
+            File dir = KaraokeService.findSongDir(this);
+            if (dir == null || !dir.isDirectory()) createFolders();
+        }
+    }
+
     private boolean hasStorageAccess() {
         if (Build.VERSION.SDK_INT >= 30) return Environment.isExternalStorageManager();
         return checkSelfPermission(Manifest.permission.READ_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED;
@@ -186,6 +220,7 @@ public class MainActivity extends Activity {
     @Override
     public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        autoSetup();
         KaraokeService.rescan(this);
         if (loaded) web.evaluateJavascript("window.onAndroidResume && onAndroidResume()", null);
     }
@@ -277,16 +312,9 @@ public class MainActivity extends Activity {
         /** Creates the WebKaraoke folder with its sub-folders. Returns the path or an error. */
         @JavascriptInterface
         public String createFolders() {
-            File root = KaraokeService.findSongDir(MainActivity.this);
-            String[] subs = {"base", "songs", "sound", "videos", "mp3s", "bgv", "bgphoto", "assets"};
-            boolean ok = root.isDirectory() || root.mkdirs();
-            for (String s : subs) {
-                File f = new File(root, s);
-                ok &= f.isDirectory() || f.mkdirs();
-            }
-            KaraokeService.rescan(MainActivity.this);
-            return ok ? root.getAbsolutePath() : "error";
+            return MainActivity.this.createFolders();
         }
+
 
         @JavascriptInterface
         public void setFullscreen(final boolean on) {
