@@ -100,7 +100,7 @@ select, input[type="search"], input[type="text"] {
   pointer-events: none;
 }
 #lyrics.pos-bottom { bottom: 9vh; transition: bottom .35s; }
-body:not(.dock-hidden) #lyrics.pos-bottom { bottom: calc(9vh + 70px); }
+body:not(.dock-hidden) #lyrics.pos-bottom { bottom: max(calc(9vh + 70px), calc(var(--dock-top, 0px) + 3vh)); }
 #lyrics.pos-center { top: 50%; transform: translateY(-50%); }
 #lyrics.pos-top { top: 9vh; }
 .lyric-line {
@@ -115,6 +115,9 @@ body:not(.dock-hidden) #lyrics.pos-bottom { bottom: calc(9vh + 70px); }
 .align-left .lyric-line { text-align: left; }
 .lyric-line.upper { text-transform: uppercase; }
 .lyric-line .fit { display: inline-block; }
+.lyric-line .w { white-space: nowrap; }
+.lyric-line.wrap { white-space: pre-wrap; line-height: 1.15; }
+.lyric-line.wrap .fit { display: inline; }
 .syl { position: relative; display: inline-block; color: var(--ly-base); }
 .syl > s {
   position: absolute; left: 0; top: 0; width: var(--p, 0%); overflow: hidden; text-decoration: none;
@@ -218,6 +221,13 @@ body.dock-hidden #dock { opacity: 0; transform: translateX(-50%) translateY(30px
   border-bottom: 1px solid rgba(255,255,255,.04); cursor: pointer;
 }
 .vrow:hover { background: rgba(255,255,255,.05); }
+@media (max-width: 520px) {
+  .vrow { height: 92px; flex-wrap: wrap; align-content: center; row-gap: 6px; column-gap: 10px; padding: 0 10px 0 12px; }
+  .vrow .meta { flex: 1; min-width: 0; }
+  .vrow .row-btns { flex-basis: 100%; justify-content: flex-end; }
+  .vrow .row-btns button { padding: 6px 14px; }
+  .list-help { display: none; }
+}
 .vrow.sel { background: rgba(62,199,255,.16); box-shadow: inset 4px 0 0 var(--accent-2); }
 .vlist:focus-visible .vrow.sel { box-shadow: inset 4px 0 0 var(--focus); background: rgba(255,211,77,.14); }
 .vlist:focus-visible { outline-offset: -3px; }
@@ -290,8 +300,20 @@ body.dock-hidden #dock { opacity: 0; transform: translateX(-50%) translateY(30px
   #dock .step span { font-size: 8.5px; letter-spacing: .03em; }
   #dock .view { gap: 0; margin-left: 2px; }
   #dock .view button { min-width: 32px; width: 32px; height: 40px; }
-  .panel { top: 8px; right: 8px; left: 8px; width: auto; bottom: 120px; }
+  .panel { top: 8px; right: 8px; left: 8px; width: auto; bottom: calc(var(--dock-top, 120px) + 6px); }
   body.dock-hidden .panel { bottom: 8px; }
+}
+@media (max-width: 420px) {
+  #dock { padding: 5px 4px; }
+  #dock .nav { margin-right: 4px; }
+  #dock .nav button { min-width: 32px; width: 34px; }
+  #dock .transport { gap: 2px; }
+  #dock .transport button { min-width: 34px; width: 34px; }
+  #dock button.play { width: 44px; min-width: 44px; height: 44px; }
+  #dock .steps { gap: 3px; }
+  #dock .step button { min-width: 20px; width: 20px; }
+  #dock .step button.readout { min-width: 36px; }
+  #dock .view button { min-width: 28px; width: 30px; }
 }
 
 /* ---- Panels never cover the lyrics ----

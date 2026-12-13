@@ -29,7 +29,7 @@ const DEFAULTS = {
   position: "bottom",
   colorBase: "#ffffff",
   colorSung: "#3ec7ff",
-  outline: 3,
+  outline: 0,
   quality: "auto", // sound quality: auto | best | balanced | light
   lineGap: 0.35, // space between the two lyric lines, in line heights
   lineAlign: "stagger", // stagger | center | left
@@ -54,11 +54,16 @@ const FONTS = {
 };
 const settings = { ...DEFAULTS, ...JSON.parse(localStorage.getItem("wk-settings") || "{}") };
 // Fonts and backgrounds added in v2: move older settings onto the new defaults once.
+if (!settings.v3) {
+  settings.v3 = true;
+  settings.outline = 0; // lyrics outline is now off by default
+}
 if (!settings.v2) {
   settings.v2 = true;
   if (["sans", "rounded", "mono"].includes(settings.font)) settings.font = settings.font === "rounded" ? "bubbly" : "party";
 }
 const saveSettings = () => localStorage.setItem("wk-settings", JSON.stringify(settings));
+saveSettings(); // keep one-time setting changes above
 
 // ================================================================ state
 const engine = new Engine($("#songVideo"));
@@ -602,7 +607,9 @@ function bindDrop() {
 }
 
 // ================================================================ song search list
-const ROW_H = 56;
+const narrowList = matchMedia("(max-width: 520px)");
+let ROW_H = narrowList.matches ? 92 : 56;
+narrowList.addEventListener("change", () => { ROW_H = narrowList.matches ? 92 : 56; if (typeof runSearch === "function") runSearch(); });
 let results = [];
 let sel = 0;
 const listEl = $("#songList");
@@ -1225,6 +1232,11 @@ function bindKeys() {
 }
 
 function bindDock() {
+  // Tell the CSS how far up the control bar reaches, so bottom lyrics stay above it.
+  const dockEl = $("#dock");
+  const setDockTop = () => document.documentElement.style.setProperty("--dock-top", `${Math.max(0, innerHeight - dockEl.getBoundingClientRect().top)}px`);
+  new ResizeObserver(setDockTop).observe(dockEl);
+  addEventListener("resize", setDockTop);
   $("#dock").addEventListener("click", (e) => {
     const b = e.target.closest("button");
     if (!b) return;

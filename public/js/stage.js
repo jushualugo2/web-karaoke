@@ -210,23 +210,43 @@ export class LyricsView {
     const fit = document.createElement("span");
     fit.className = "fit";
     line.syl.forEach((s) => (s._p = undefined)); // new spans: progress must be set again
+    // Syllables are grouped into words, so a long line can only break between words.
+    let word = null;
     line.spans = line.syl.map((s) => {
+      const m = /^(.*?)(\s*)$/s.exec(s.text);
+      const text = m[1] || s.text;
       const span = document.createElement("span");
       span.className = "syl";
       const sung = document.createElement("s");
-      span.textContent = s.text;
-      sung.textContent = s.text;
+      span.textContent = text;
+      sung.textContent = text;
       span.appendChild(sung);
-      fit.appendChild(span);
+      if (!word) { word = document.createElement("span"); word.className = "w"; fit.appendChild(word); }
+      word.appendChild(span);
+      if (m[1] && m[2]) { fit.appendChild(document.createTextNode(m[2])); word = null; }
       return span;
     });
     el.style.fontSize = "";
+    el.classList.remove("wrap");
     el.replaceChildren(fit);
-    // Shrink the font of lines that do not fit the screen.
+    // Lines too wide for the screen: on tall (portrait) screens let them use two rows first,
+    // then shrink the font only as much as still needed.
     const cs = getComputedStyle(el);
     const avail = el.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) - 8;
     const w = fit.getBoundingClientRect().width;
-    if (w > avail && w > 0) el.style.fontSize = `${parseFloat(cs.fontSize) * (avail / w)}px`;
+    if (!(w > avail && w > 0)) return;
+    const base = parseFloat(cs.fontSize);
+    if (innerHeight > innerWidth && avail / w < 0.8) {
+      el.classList.add("wrap");
+      let size = base;
+      for (let i = 0; i < 14 && fit.getBoundingClientRect().height > size * 1.2 * 2.3; i++) {
+        size *= 0.92;
+        el.style.fontSize = `${size}px`;
+      }
+      // a single long word can still be wider than the screen
+      const ww = Math.max(...[...fit.querySelectorAll(".w")].map((x) => x.getBoundingClientRect().width));
+      if (ww > avail) el.style.fontSize = `${size * (avail / ww)}px`;
+    } else el.style.fontSize = `${base * (avail / w)}px`;
   }
 
   update(t) {
