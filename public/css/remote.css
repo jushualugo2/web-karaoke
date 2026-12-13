@@ -47,6 +47,7 @@ main { flex: 1; overflow: hidden; display: flex; flex-direction: column; }
 .stepper { display: grid; grid-template-columns: 1fr 90px 1fr; gap: 10px; align-items: center; }
 .stepper output { text-align: center; font-size: 26px; font-weight: 800; font-variant-numeric: tabular-nums; }
 .link { background: none; border: 0; color: var(--accent-2); padding: 8px 0 0; }
+.lyr .hint { margin: 8px 2px 0; font-size: 13px; color: var(--muted); }
 .lyr .lrow { display: flex; flex-direction: column; gap: 8px; margin-bottom: 14px; }
 .lyr .lrow > span { font-size: 14px; color: var(--muted); display: flex; justify-content: space-between; }
 .lyr .lrow em { font-style: normal; color: var(--text); font-variant-numeric: tabular-nums; }

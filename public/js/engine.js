@@ -27,6 +27,26 @@ export function autoQuality() {
   return "best";
 }
 
+/** Every instrument a song uses and the keys it plays on it: [{ ch, bank, prog, keys }]. */
+export function usedNotes(midi) {
+  const ev = [];
+  for (const t of midi.tracks) for (const e of t.events) if (e.statusByte >= 0x80 && e.statusByte < 0xf0) ev.push(e);
+  ev.sort((a, b) => a.ticks - b.ticks);
+  const prog = new Array(16).fill(0), bank = new Array(16).fill(0), out = new Map();
+  for (const e of ev) {
+    const type = e.statusByte & 0xf0, ch = e.statusByte & 0x0f;
+    if (type === 0xc0) prog[ch] = e.data[0];
+    else if (type === 0xb0 && e.data[0] === 0) bank[ch] = e.data[1];
+    else if (type === 0x90 && e.data[1] > 0) {
+      const k = `${ch}|${bank[ch]}|${prog[ch]}`;
+      let u = out.get(k);
+      if (!u) out.set(k, (u = { ch, bank: bank[ch], prog: prog[ch], keys: new Set() }));
+      u.keys.add(e.data[0]);
+    }
+  }
+  return [...out.values()];
+}
+
 const KEY_SYSEX = (k) => [0x7f, 0x7f, 0x04, 0x04, 0x00, 64 + k, 0xf7]; // GM2 master coarse tuning
 
 class WorkletMidi {
@@ -57,12 +77,38 @@ class WorkletMidi {
       this.seq.eventHandler.addEvent("songChange", "app-start", () => resolve());
       setTimeout(resolve, 4000);
     });
+    await this._warmUp(buffer, fileName);
     this.seq.loadNewSongList([{ binary: buffer, fileName }]);
     await started;
     this.seq.loopCount = 0;
     this.seq.playbackRate = rate;
     this.seq.currentTime = 0;
     this.seq.play();
+  }
+
+  /**
+   * The synth prepares an instrument's samples the first time a note uses it, on the audio
+   * thread. Mid-song that stalls the sound: chunks get dropped and the music lurches and smears.
+   * So before the song starts, play every instrument and key it needs once, silently.
+   */
+  async _warmUp(buffer, fileName) {
+    let midi;
+    try {
+      midi = BasicMIDI.fromArrayBuffer(buffer.slice(0), fileName);
+    } catch {
+      return; // the song loader will report a bad file
+    }
+    const s = this.synth;
+    s.setSystemParameter("gain", 0);
+    for (const u of usedNotes(midi)) {
+      s.controllerChange(u.ch, 0, u.bank);
+      s.programChange(u.ch, u.prog);
+      for (const k of u.keys) s.noteOn(u.ch, k, 1);
+      s.stopAll(true);
+    }
+    await s.getSnapshot(); // answers once the synth has handled all of the above
+    s.reset();
+    s.setSystemParameter("gain", this._gain ?? 1);
   }
 
   stop() {
@@ -76,7 +122,7 @@ class WorkletMidi {
   set time(t) { this.seq.currentTime = t; }
   get duration() { return this.seq.duration || 0; }
   set rate(r) { this.seq.playbackRate = r; }
-  set gain(v) { this.synth.setSystemParameter("gain", v); }
+  set gain(v) { this._gain = v; this.synth.setSystemParameter("gain", v); }
   set key(k) {
     this.synth.lockMIDIParameter("keyShift", false);
     this.synth.systemExclusive(KEY_SYSEX(k));
@@ -125,6 +171,7 @@ class MainThreadMidi {
   async play(buffer, fileName, rate) {
     const midi = BasicMIDI.fromArrayBuffer(buffer, fileName);
     this.synth.stopAll(true);
+    try { midi.preloadSynth(this.synth); } catch { /* plays anyway, just prepares samples later */ }
     this.seq.loadNewSongList([midi]);
     this.seq.loopCount = 0;
     this.seq.playbackRate = rate;
@@ -239,6 +286,7 @@ export class Engine {
     this.mode = "midi";
     this._endToken++;
     await this.midi.play(buffer, fileName, this.tempo);
+    this._applyQuality(); // the warm-up resets the synth
     this.applyKey();
   }
 

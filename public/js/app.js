@@ -158,6 +158,7 @@ const LYRIC_KEYS = {
   outline: { min: 0, max: 6 },
   bold: { bool: true },
   upper: { bool: true },
+  quality: { list: () => ["auto", "best", "balanced", "light"] },
 };
 const settingInputs = {}; // settings key -> { el, type, after }
 function lyricSettings() {

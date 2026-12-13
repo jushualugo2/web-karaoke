@@ -81,7 +81,7 @@ function renderState() {
 const lyOut = { fontSize: (v) => Number(v).toFixed(1), outline: (v) => v, lineGap: (v) => Number(v).toFixed(2), sideMargin: (v) => `${v}%` };
 let lyEditing = 0; // while a slider is being dragged, don't let the screen's echo move it
 function renderLyrics(ly) {
-  $("#lyrCtl").hidden = !ly;
+  $("#lyrCtl").hidden = $("#sndCtl").hidden = !ly;
   if (!ly) return;
   document.querySelectorAll("[data-ly]").forEach((el) => {
     const k = el.dataset.ly, v = ly[k];
