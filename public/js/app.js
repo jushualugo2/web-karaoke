@@ -140,9 +140,46 @@ function applyBackground() {
   });
 }
 
+// Lyric settings the phone remote may change, with their allowed values.
+const LYRIC_KEYS = {
+  fontSize: { min: 3, max: 10 },
+  font: { list: () => Object.keys(FONTS) },
+  position: { list: () => ["bottom", "center", "top"] },
+  colorBase: { color: true },
+  colorSung: { color: true },
+  lineAlign: { list: () => ["stagger", "center", "left"] },
+  sideMargin: { min: 0, max: 30 },
+  lineGap: { min: 0, max: 2 },
+  outline: { min: 0, max: 6 },
+  bold: { bool: true },
+  upper: { bool: true },
+};
+const settingInputs = {}; // settings key -> { el, type, after }
+function lyricSettings() {
+  const o = {};
+  for (const k of Object.keys(LYRIC_KEYS)) o[k] = settings[k];
+  return o;
+}
+function setLyricSetting(key, value) {
+  const rule = LYRIC_KEYS[key];
+  if (!rule) return;
+  let v = value;
+  if (rule.bool) v = !!v;
+  else if (rule.color) { if (!/^#[0-9a-f]{6}$/i.test(String(v))) return; }
+  else if (rule.list) { if (!rule.list().includes(v)) return; }
+  else { v = Number(v); if (!Number.isFinite(v)) return; v = Math.min(rule.max, Math.max(rule.min, v)); }
+  settings[key] = v;
+  saveSettings();
+  applySettings();
+  const inp = settingInputs[key];
+  if (inp) { inp.el[inp.type === "checked" ? "checked" : "value"] = v; inp.after?.(v); }
+  publishState();
+}
+
 function bindSettings() {
   const bind = (id, key, { type = "value", num = false, after } = {}) => {
     const el = $(id);
+    settingInputs[key] = { el, type, after };
     el[type === "checked" ? "checked" : "value"] = settings[key];
     el.addEventListener(type === "checked" ? "change" : "input", () => {
       let v = type === "checked" ? el.checked : el.value;
@@ -151,6 +188,7 @@ function bindSettings() {
       saveSettings();
       applySettings();
       after?.(v);
+      if (key in LYRIC_KEYS) publishState();
     });
   };
   bind("#setNameOrder", "nameOrder", { after: () => lib && buildLibrary() });
@@ -1252,6 +1290,7 @@ function publishState() {
         tempo: engine.tempo,
         volume: engine.volume,
         songCount: catalogue.length,
+        lyrics: lyricSettings(),
       }),
     }).catch(() => {});
   }, 120);
@@ -1286,6 +1325,9 @@ function handleCommand(c) {
       break;
     case "volume":
       setVolume(c.value != null ? Number(c.value) : engine.volume + Number(c.delta || 0));
+      break;
+    case "lyrics":
+      setLyricSetting(String(c.key), c.value);
       break;
     default:
       if (actions[c.type] && ["pause", "skip", "restart"].includes(c.type)) actions[c.type]();

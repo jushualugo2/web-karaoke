@@ -65,6 +65,7 @@ function renderState() {
   $("#outKey").textContent = `${state.key > 0 ? "+" : ""}${state.key ?? 0}`;
   $("#outTempo").textContent = `${Math.round((state.tempo ?? 1) * 100)}%`;
   $("#outVol").textContent = Math.round((state.volume ?? 0.8) * 100);
+  renderLyrics(state.lyrics);
   const q = state.queue || [];
   $("#qBadge").textContent = q.length || "";
   $("#queueInfo").hidden = q.length > 0;
@@ -74,6 +75,43 @@ function renderState() {
       <div class="acts"><button data-qa="top" data-i="${i}" aria-label="Move to top">⇧</button><button data-qa="del" data-i="${i}" aria-label="Remove">✕</button></div></div>`,
     )
     .join("");
+}
+
+// ------------------------------------------------------------ Lyrics settings
+const lyOut = { fontSize: (v) => Number(v).toFixed(1), outline: (v) => v, lineGap: (v) => Number(v).toFixed(2), sideMargin: (v) => `${v}%` };
+let lyEditing = 0; // while a slider is being dragged, don't let the screen's echo move it
+function renderLyrics(ly) {
+  $("#lyrCtl").hidden = !ly;
+  if (!ly) return;
+  document.querySelectorAll("[data-ly]").forEach((el) => {
+    const k = el.dataset.ly, v = ly[k];
+    if (v == null) return;
+    if (el.classList.contains("seg")) el.querySelectorAll("button").forEach((b) => b.classList.toggle("on", b.dataset.v === v));
+    else if (el.type === "checkbox") el.checked = !!v;
+    else if (!(lyEditing && el === document.activeElement)) el.value = v;
+  });
+  document.querySelectorAll("[data-out]").forEach((o) => (o.textContent = lyOut[o.dataset.out](ly[o.dataset.out])));
+}
+const lyTimers = {};
+function sendLyric(key, value, wait = 0) {
+  clearTimeout(lyTimers[key]);
+  lyTimers[key] = setTimeout(() => send({ type: "lyrics", key, value }), wait);
+  if (state.lyrics) { state.lyrics[key] = value; renderLyrics(state.lyrics); }
+}
+function bindLyrics() {
+  document.querySelectorAll("[data-ly]").forEach((el) => {
+    const k = el.dataset.ly;
+    if (el.classList.contains("seg")) {
+      el.addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) sendLyric(k, b.dataset.v); });
+    } else if (el.type === "checkbox") {
+      el.addEventListener("change", () => sendLyric(k, el.checked));
+    } else if (el.type === "range") {
+      el.addEventListener("input", () => { lyEditing = 1; sendLyric(k, Number(el.value), 90); });
+      el.addEventListener("change", () => { lyEditing = 0; sendLyric(k, Number(el.value)); });
+    } else {
+      el.addEventListener(el.type === "color" ? "input" : "change", () => sendLyric(k, el.value, el.type === "color" ? 120 : 0));
+    }
+  });
 }
 
 const MAX_RESULTS = 150;
@@ -126,6 +164,7 @@ function updatePad() {
 }
 
 function bind() {
+  bindLyrics();
   $("#q").addEventListener("input", () => {
     clearTimeout(bind.t);
     bind.t = setTimeout(search, 120);

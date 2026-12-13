@@ -76,6 +76,34 @@
       <button data-c="pause">⏯ Pause</button>
       <button data-c="skip">⏭ Next</button>
     </div>
+    <div class="ctl lyr" id="lyrCtl">
+      <h3>Lyrics</h3>
+      <label class="lrow"><span>Size <em data-out="fontSize"></em></span><input data-ly="fontSize" type="range" min="3" max="10" step="0.25"></label>
+      <label class="lrow"><span>Font</span>
+        <select data-ly="font">
+          <option value="party">Party</option><option value="bubbly">Bubbly</option><option value="poster">Poster</option>
+          <option value="friendly">Friendly</option><option value="clean">Clean</option><option value="sans">System sans</option>
+          <option value="serif">Serif</option><option value="condensed">Condensed</option>
+        </select>
+      </label>
+      <div class="lrow"><span>Position</span>
+        <div class="seg" data-ly="position"><button data-v="top">Top</button><button data-v="center">Middle</button><button data-v="bottom">Bottom</button></div>
+      </div>
+      <div class="lrow"><span>Line layout</span>
+        <div class="seg" data-ly="lineAlign"><button data-v="stagger">Staggered</button><button data-v="center">Center</button><button data-v="left">Left</button></div>
+      </div>
+      <div class="lrow colors">
+        <label><input data-ly="colorBase" type="color"><span>Not yet sung</span></label>
+        <label><input data-ly="colorSung" type="color"><span>Sung</span></label>
+      </div>
+      <label class="lrow"><span>Outline <em data-out="outline"></em></span><input data-ly="outline" type="range" min="0" max="6" step="0.5"></label>
+      <label class="lrow"><span>Line spacing <em data-out="lineGap"></em></span><input data-ly="lineGap" type="range" min="0" max="2" step="0.05"></label>
+      <label class="lrow"><span>Side margin <em data-out="sideMargin"></em></span><input data-ly="sideMargin" type="range" min="0" max="30" step="1"></label>
+      <div class="lrow toggles">
+        <label><input data-ly="bold" type="checkbox"><span>Bold</span></label>
+        <label><input data-ly="upper" type="checkbox"><span>UPPERCASE</span></label>
+      </div>
+    </div>
   </section>
 </main>
 
