@@ -114,7 +114,7 @@ function openSheet(n) {
 
 async function reserve(number, priority) {
   const s = byNumber.get(number);
-  if (await send({ type: "reserve", number, priority })) toast(`${priority ? "Next up" : "Reserved"}: ${s ? s[1] : pad(number)}`);
+  if (await send({ type: "reserve", number, priority })) toast(`${priority ? "1st reserve" : "Reserved"}: ${s ? s[1] : pad(number)}`);
 }
 
 // Number pad

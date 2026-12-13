@@ -621,8 +621,8 @@ function renderRows(force = false) {
       `<span class="num">${pad(s.number)}</span>` +
       `<div class="meta"><div class="t">${esc(s.title)}</div><div class="a">${esc(s.artist)}</div></div>` +
       (s.kind !== "midi" ? `<span class="kind">${s.kind === "video" ? "video" : "mp3"}</span>` : "") +
-      `<div class="row-btns"><button class="res" data-do="reserve" tabindex="-1" title="Reserve (Enter)">＋ Reserve</button>` +
-      `<button data-do="prio" tabindex="-1" title="Reserve as next song (P)">⇧ Next</button>` +
+      `<div class="row-btns"><button class="res" data-do="reserve" tabindex="-1" title="Reserve (Enter)">Reserve</button>` +
+      `<button data-do="prio" tabindex="-1" title="Reserve first, before the others (P)">1st Reserve</button>` +
       `<button data-do="now" tabindex="-1" title="Play now">▶</button></div></div>`;
   }
   spacer.innerHTML = html;
@@ -698,7 +698,7 @@ function reserve(song, priority = false) {
   if (priority) queue.unshift(song);
   else queue.push(song);
   preload(song);
-  toast(`${priority ? "Next up" : "Reserved"}: ${songLabel(song)}${song.artist ? ` – ${song.artist}` : ""}`);
+  toast(`${priority ? "1st reserve" : "Reserved"}: ${songLabel(song)}${song.artist ? ` – ${song.artist}` : ""}`);
   renderQueue();
   if (!now) playNext();
 }
