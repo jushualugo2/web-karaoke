@@ -27,7 +27,8 @@ main { flex: 1; overflow: hidden; display: flex; flex-direction: column; }
 .meta { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .meta b, .meta span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .meta span { color: var(--muted); font-size: 14px; }
-.plus { color: var(--accent); font-size: 22px; }
+.plus { color: var(--accent); font-size: 22px; background: none; border: 0; padding: 6px 4px 6px 14px; margin: -6px 0; cursor: pointer; font-family: inherit; }
+.plus:active { transform: scale(.85); }
 .acts { display: flex; gap: 6px; }
 .acts button { padding: 8px 12px; }
 .info { text-align: center; color: var(--muted); padding: 20px; font-size: 14px; }

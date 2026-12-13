@@ -621,7 +621,8 @@ function renderRows(force = false) {
       `<span class="num">${pad(s.number)}</span>` +
       `<div class="meta"><div class="t">${esc(s.title)}</div><div class="a">${esc(s.artist)}</div></div>` +
       (s.kind !== "midi" ? `<span class="kind">${s.kind === "video" ? "video" : "mp3"}</span>` : "") +
-      `<div class="row-btns"><button data-do="prio" tabindex="-1" title="Reserve as next song">⇧ Next</button>` +
+      `<div class="row-btns"><button class="res" data-do="reserve" tabindex="-1" title="Reserve (Enter)">＋ Reserve</button>` +
+      `<button data-do="prio" tabindex="-1" title="Reserve as next song (P)">⇧ Next</button>` +
       `<button data-do="now" tabindex="-1" title="Play now">▶</button></div></div>`;
   }
   spacer.innerHTML = html;
@@ -658,9 +659,10 @@ function bindSongList() {
     if (!row) return;
     sel = Number(row.dataset.i);
     const song = results[sel];
+    // Tapping the row only selects it; reserving is done with the row's own buttons.
     const act = e.target.closest("[data-do]")?.dataset.do;
     if (act === "now") playNow(song);
-    else reserve(song, act === "prio" || e.shiftKey);
+    else if (act === "reserve" || act === "prio") reserve(song, act === "prio");
     renderRows(true);
   });
   listEl.addEventListener("keydown", (e) => {

@@ -92,7 +92,7 @@ function search() {
   const total = list.length;
   list = list.slice(0, MAX_RESULTS);
   $("#results").innerHTML = list
-    .map((s) => `<div class="item" data-n="${s[0]}"><span class="num">${pad(s[0])}</span><div class="meta"><b>${esc(s[1])}</b><span>${esc(s[2])}</span></div><span class="plus">＋</span></div>`)
+    .map((s) => `<div class="item" data-n="${s[0]}"><span class="num">${pad(s[0])}</span><div class="meta"><b>${esc(s[1])}</b><span>${esc(s[2])}</span></div><button class="plus" data-add title="Reserve">＋</button></div>`)
     .join("");
   $("#resultsInfo").textContent = !songs.length
     ? "Waiting for the song list from the main screen…"
@@ -132,7 +132,9 @@ function bind() {
   });
   $("#results").addEventListener("click", (e) => {
     const it = e.target.closest(".item");
-    if (it) openSheet(Number(it.dataset.n));
+    if (!it) return;
+    if (e.target.closest("[data-add]")) reserve(Number(it.dataset.n), false); // ＋ reserves
+    else openSheet(Number(it.dataset.n)); // the rest of the row shows the options
   });
   $("#sheet").addEventListener("click", (e) => {
     const b = e.target.closest("[data-s]");

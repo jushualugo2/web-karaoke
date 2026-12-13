@@ -216,6 +216,7 @@ body.dock-hidden #dock { opacity: 0; transform: translateX(-50%) translateY(30px
 .kind { font-size: 11px; color: var(--muted); border: 1px solid var(--line); border-radius: 6px; padding: 1px 6px; text-transform: uppercase; }
 .row-btns { display: flex; gap: 4px; }
 .row-btns button { padding: 4px 9px; font-size: 13px; border-radius: 8px; }
+.row-btns button.res { background: var(--accent); border-color: transparent; color: #fff; font-weight: 700; }
 
 .rows { list-style: none; margin: 0; padding: 0; overflow-y: auto; flex: 1; }
 .rows li { display: flex; align-items: center; gap: 12px; padding: 10px 12px 10px 16px; border-bottom: 1px solid rgba(255,255,255,.05); }
