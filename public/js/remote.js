@@ -9,9 +9,14 @@ let songs = []; // [number, title, artist, searchText]
 let byNumber = new Map();
 let libVersion = -1;
 let state = {};
+let listMode = "all"; // all | fav | recent
+const favs = new Set(JSON.parse(localStorage.getItem("wk-favs") || "[]"));
+const saveFavs = () => localStorage.setItem("wk-favs", JSON.stringify([...favs]));
+const singer = () => $("#singer").value.trim();
 
 // ------------------------------------------------------------ server
 async function send(cmd) {
+  if ((cmd.type === "reserve" || cmd.type === "playNow") && singer()) cmd.singer = singer();
   try {
     const r = await fetch("api/command", {
       method: "POST",
@@ -43,8 +48,10 @@ function connect() {
   es.addEventListener("error", () => $("#conn").classList.remove("on"));
   es.addEventListener("library", (e) => loadLibrary(JSON.parse(e.data).version).catch(() => {}));
   es.addEventListener("state", (e) => {
+    const before = String(state.history);
     state = JSON.parse(e.data) || {};
     renderState();
+    if (listMode === "recent" && String(state.history) !== before) search();
   });
 }
 
@@ -76,7 +83,7 @@ function renderState() {
   $("#queueInfo").hidden = q.length > 0;
   $("#queue").innerHTML = q
     .map(
-      (s, i) => `<div class="item"><span class="num">${pad(s.number)}</span><div class="meta"><b>${esc(s.title)}</b><span>${esc(s.artist)}</span></div>
+      (s, i) => `<div class="item"><span class="num">${pad(s.number)}</span><div class="meta"><b>${esc(s.title)}</b><span>${s.singer ? `<i class="who-tag">🎤 ${esc(s.singer)}</i> ` : ""}${esc(s.artist)}</span></div>
       <div class="acts"><button data-qa="top" data-i="${i}" aria-label="Move to top">⇧</button><button data-qa="del" data-i="${i}" aria-label="Remove">✕</button></div></div>`,
     )
     .join("");
@@ -122,23 +129,28 @@ function bindLyrics() {
 const MAX_RESULTS = 150;
 function search() {
   const q = norm($("#q").value.trim());
+  let pool = songs;
+  if (listMode === "fav") pool = songs.filter((s) => favs.has(s[0]));
+  else if (listMode === "recent") pool = (state.history || []).map((n) => byNumber.get(n)).filter(Boolean);
   let list;
-  if (!q) list = songs.slice(0, MAX_RESULTS);
+  if (!q) list = pool.slice(0, MAX_RESULTS);
   else if (/^\d+$/.test(q)) {
     const exact = byNumber.get(Number(q));
-    list = songs.filter((s) => String(s[0]).startsWith(q) || pad(s[0]).startsWith(q) || s[3].includes(q));
-    if (exact) list = [exact, ...list.filter((s) => s !== exact)];
+    list = pool.filter((s) => String(s[0]).startsWith(q) || pad(s[0]).startsWith(q) || s[3].includes(q));
+    if (exact && pool === songs) list = [exact, ...list.filter((s) => s !== exact)];
   } else {
     const tokens = q.split(/\s+/);
-    list = songs.filter((s) => tokens.every((t) => s[3].includes(t)));
+    list = pool.filter((s) => tokens.every((t) => s[3].includes(t)));
   }
   const total = list.length;
   list = list.slice(0, MAX_RESULTS);
   $("#results").innerHTML = list
-    .map((s) => `<div class="item" data-n="${s[0]}"><span class="num">${pad(s[0])}</span><div class="meta"><b>${esc(s[1])}</b><span>${esc(s[2])}</span></div><button class="plus" data-add title="Reserve">＋</button></div>`)
+    .map((s) => `<div class="item" data-n="${s[0]}"><span class="num">${pad(s[0])}</span><div class="meta"><b>${favs.has(s[0]) ? '<i class="star">★</i> ' : ""}${esc(s[1])}</b><span>${esc(s[2])}</span></div><button class="plus" data-add title="Reserve">＋</button></div>`)
     .join("");
   $("#resultsInfo").textContent = !songs.length
     ? "Waiting for the song list from the main screen…"
+    : !pool.length
+      ? listMode === "fav" ? "No favorites yet. Tap a song, then ☆ Add to favorites." : "No songs sung yet."
     : total > MAX_RESULTS
       ? `Showing ${MAX_RESULTS} of ${total.toLocaleString()} songs. Type more to narrow it down.`
       : total ? "" : "No songs match.";
@@ -152,6 +164,7 @@ function openSheet(n) {
   $(".sheet-num").textContent = pad(s[0]);
   $(".sheet-title").textContent = s[1];
   $(".sheet-artist").textContent = s[2];
+  $("#sheetFav").textContent = favs.has(s[0]) ? "★ Remove from favorites" : "☆ Add to favorites";
   $("#sheet").hidden = false;
 }
 
@@ -170,6 +183,15 @@ function updatePad() {
 
 function bind() {
   bindLyrics();
+  $("#singer").value = localStorage.getItem("wk-singer") || "";
+  $("#singer").addEventListener("input", () => localStorage.setItem("wk-singer", singer()));
+  $("#listMode").addEventListener("click", (e) => {
+    const b = e.target.closest("button");
+    if (!b) return;
+    listMode = b.dataset.v;
+    $("#listMode").querySelectorAll("button").forEach((x) => x.classList.toggle("on", x === b));
+    search();
+  });
   $("#q").addEventListener("input", () => {
     clearTimeout(bind.t);
     bind.t = setTimeout(search, 120);
@@ -185,7 +207,12 @@ function bind() {
     if (e.target.id === "sheet" || b?.dataset.s === "cancel") return ($("#sheet").hidden = true);
     if (!b || !sheetSong) return;
     const n = sheetSong[0];
-    if (b.dataset.s === "now") send({ type: "playNow", number: n }).then((ok) => ok && toast(`Playing ${sheetSong[1]}`));
+    if (b.dataset.s === "fav") {
+      if (favs.has(n)) favs.delete(n); else favs.add(n);
+      saveFavs();
+      toast(favs.has(n) ? `★ Added to favorites` : "Removed from favorites");
+      search();
+    } else if (b.dataset.s === "now") send({ type: "playNow", number: n }).then((ok) => ok && toast(`Playing ${sheetSong[1]}`));
     else reserve(n, b.dataset.s === "prio");
     $("#sheet").hidden = true;
   });

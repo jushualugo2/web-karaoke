@@ -23,6 +23,10 @@
   <section id="tab-search" class="tab">
     <div class="searchbar">
       <input id="q" type="search" placeholder="Search title, artist or number" autocomplete="off" spellcheck="false">
+      <div class="filters">
+        <div class="seg" id="listMode"><button data-v="all" class="on">All</button><button data-v="fav">★ Favorites</button><button data-v="recent">Recent</button></div>
+        <label class="who">🎤<input id="singer" placeholder="Your name" maxlength="24" autocomplete="nickname" spellcheck="false"></label>
+      </div>
     </div>
     <div id="results" class="list"></div>
     <div id="resultsInfo" class="info"></div>
@@ -130,6 +134,7 @@
     <button class="primary" data-s="reserve">Reserve</button>
     <button data-s="prio">1st Reserve</button>
     <button data-s="now">Play now</button>
+    <button data-s="fav" id="sheetFav">☆ Add to favorites</button>
     <button class="link" data-s="cancel">Cancel</button>
   </div>
 </div>

@@ -673,7 +673,7 @@ function renderRows(force = false) {
     html +=
       `<div class="vrow${i === sel ? " sel" : ""}" style="top:${i * ROW_H}px" data-i="${i}" role="option" aria-selected="${i === sel}">` +
       `<span class="num">${pad(s.number)}</span>` +
-      `<div class="meta"><div class="t">${esc(s.title)}</div><div class="a">${esc(s.artist)}</div></div>` +
+      `<div class="meta"><div class="t">${esc(s.title)}</div><div class="a">${esc(s.artist)}${s.singer ? ` <span class="singer">🎤 ${esc(s.singer)}</span>` : ""}</div></div>` +
       (s.kind !== "midi" ? `<span class="kind">${s.kind === "video" ? "video" : "mp3"}</span>` : "") +
       `<div class="row-btns"><button class="res" data-do="reserve" tabindex="-1" title="Reserve (Enter)">RES</button>` +
       `<button data-do="prio" tabindex="-1" title="1st Reserve: before the others (P)">1ST RES</button>` +
@@ -747,12 +747,19 @@ function songLabel(s) {
   return s.number != null ? `${pad(s.number)} ${s.title}` : s.title;
 }
 
-function reserve(song, priority = false) {
+/** A queue entry: the song plus who reserved it (an object per reservation, so the same song can wait twice). */
+function forSinger(song, singer) {
+  singer = String(singer || "").replace(/\s+/g, " ").trim().slice(0, 24);
+  return singer ? Object.assign(Object.create(song), { singer }) : song;
+}
+
+function reserve(song, priority = false, singer = "") {
   if (!song) return;
+  song = forSinger(song, singer);
   if (priority) queue.unshift(song);
   else queue.push(song);
   preload(song);
-  toast(`${priority ? "1st reserve" : "Reserved"}: ${songLabel(song)}${song.artist ? ` – ${song.artist}` : ""}`);
+  toast(`${priority ? "1st reserve" : "Reserved"}: ${songLabel(song)}${song.artist ? ` – ${song.artist}` : ""}${song.singer ? ` (🎤 ${song.singer})` : ""}`);
   renderQueue();
   if (!now) playNext();
 }
@@ -763,8 +770,8 @@ function preload(song) {
   song.entry._pre = song.entry.file().catch(() => null);
 }
 
-function playNow(song) {
-  queue.unshift(song);
+function playNow(song, singer = "") {
+  queue.unshift(forSinger(song, singer));
   renderQueue();
   playNext();
 }
@@ -851,6 +858,7 @@ async function startSong(song) {
     engine.setTempo(1);
   }
   now = { song, lyrics: null };
+  addHistory(song);
   updateIdle();
   updateHud();
   publishState();
@@ -929,12 +937,24 @@ engine.onEnded = () => {
   setTimeout(() => token === playToken && playNext(), 1200);
 };
 
+// Songs sung on this screen, newest first (the remote's "Recent" list).
+const sung = JSON.parse(localStorage.getItem("wk-sung") || "[]");
+function addHistory(song) {
+  if (song.number == null) return;
+  const i = sung.findIndex((h) => h.number === song.number);
+  if (i >= 0) sung.splice(i, 1);
+  sung.unshift({ number: song.number, at: Date.now() });
+  sung.length = Math.min(sung.length, 60);
+  localStorage.setItem("wk-sung", JSON.stringify(sung));
+}
+
 function showTitleCard(song, lyr) {
   if (!settings.titleCard) return;
   const card = $("#titleCard");
   $(".tc-number", card).textContent = song.number != null ? pad(song.number) : "";
   $(".tc-title", card).textContent = song.title;
   $(".tc-artist", card).textContent = song.artist || lyr.artist || "";
+  $(".tc-singer", card).textContent = song.singer ? `🎤 ${song.singer}` : "";
   card.hidden = false;
   now.titleUntil = performance.now() + 6000;
 }
@@ -1045,7 +1065,7 @@ function updateHud() {
   tempo.textContent = `Tempo ${Math.round(engine.tempo * 100)}%`;
   const q = $("#hudQueue");
   q.hidden = !queue.length;
-  q.textContent = queue.length ? `Next: ${songLabel(queue[0])}${queue.length > 1 ? `  (+${queue.length - 1})` : ""}` : "";
+  q.textContent = queue.length ? `Next: ${queue[0].singer ? `🎤 ${queue[0].singer} – ` : ""}${songLabel(queue[0])}${queue.length > 1 ? `  (+${queue.length - 1})` : ""}` : "";
   $("#melodyIcon").setAttribute("href", settings.melodyGuide ? "#i-melody" : "#i-melody-off");
   $("#melodyBtn").setAttribute("aria-pressed", String(settings.melodyGuide));
   $("#melodyBtn").classList.toggle("off", !settings.melodyGuide);
@@ -1328,7 +1348,7 @@ function publishState() {
   clearTimeout(stateTimer);
   stateTimer = setTimeout(() => {
     const s = now?.song;
-    const lite = (x) => ({ number: x.number, title: x.title, artist: x.artist });
+    const lite = (x) => ({ number: x.number, title: x.title, artist: x.artist, singer: x.singer || "" });
     fetch("api/state", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -1336,6 +1356,7 @@ function publishState() {
         now: s ? lite(s) : null,
         paused: engine.paused,
         queue: queue.map(lite),
+        history: sung.map((h) => h.number),
         key: engine.key,
         melody: settings.melodyGuide,
         tempo: engine.tempo,
@@ -1366,10 +1387,10 @@ function handleCommand(c) {
   const song = c.number != null ? byNumber.get(Number(c.number)) : null;
   switch (c.type) {
     case "reserve":
-      if (song) reserve(song, !!c.priority);
+      if (song) reserve(song, !!c.priority, c.singer);
       break;
     case "playNow":
-      if (song) playNow(song);
+      if (song) playNow(song, c.singer);
       break;
     case "queue":
       queueAction(c.action, Number(c.index));

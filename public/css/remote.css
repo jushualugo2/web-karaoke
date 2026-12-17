@@ -84,3 +84,12 @@ main { flex: 1; overflow: hidden; display: flex; flex-direction: column; }
 /* Melody guide: full width, highlighted while on */
 #btnMelody { width: 100%; padding: 14px; font-size: 17px; font-weight: 700; border-radius: 12px; background: var(--accent); color: #fff; border: 0; }
 #btnMelody.off { background: transparent; color: var(--muted); border: 1px solid var(--line); }
+
+/* Search filters and the singer's name */
+.filters { display: flex; gap: 8px; margin-top: 8px; align-items: stretch; }
+.filters .seg { flex: 1.6; }
+.filters .seg button { padding: 7px 2px; font-size: 13px; }
+.who { flex: 1; display: flex; align-items: center; gap: 4px; background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 0 8px; min-width: 0; }
+.who input { flex: 1; min-width: 0; border: 0; background: none; padding: 8px 0; font-size: 14px; outline: none; }
+.star { color: #ffd34d; font-style: normal; }
+.who-tag { color: var(--accent-2); font-style: normal; font-weight: 600; }
