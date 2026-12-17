@@ -70,7 +70,7 @@ saveSettings(); // keep one-time setting changes above
 // ================================================================ state
 const engine = new Engine($("#songVideo"));
 engine.melody = settings.melodyGuide;
-if (new URLSearchParams(location.search).has("debug")) window.wk = { engine }; // for testing from the console
+if (new URLSearchParams(location.search).has("debug")) window.wk = { engine, get lyrics() { return lyricsView; } }; // for testing from the console
 const bg = new Background();
 const lyricsView = new LyricsView($("#lyrics"), $("#countdown"));
 let lib = null; // scan result
@@ -811,6 +811,10 @@ function queueAction(act, i) {
   renderQueue();
 }
 
+function bindInterlude() {
+  $("#skipInterlude").addEventListener("click", skipInterlude);
+}
+
 function bindQueue() {
   $("#queueList").addEventListener("click", (e) => {
     const b = e.target.closest("[data-q]");
@@ -965,6 +969,32 @@ function updateIdle() {
   $("#idle").hidden = !!now;
 }
 
+// Intro / interlude notice (and the remote's Skip button follows it)
+let interlude = null;
+function showInterlude(il) {
+  if (il && !$("#titleCard").hidden) il = null; // the title card is up during a short intro
+  const el = $("#interlude");
+  if (!il) {
+    if (interlude) { interlude = null; el.hidden = true; publishState(); }
+    return;
+  }
+  const s = Math.ceil(il.left);
+  if (!interlude || interlude.label !== il.label) {
+    $(".il-label span", el).textContent = il.label;
+    el.hidden = false;
+    interlude = { ...il };
+    publishState();
+  }
+  interlude.resumeAt = il.resumeAt;
+  const txt = `Singing in ${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+  if ($(".il-time", el).textContent !== txt) $(".il-time", el).textContent = txt;
+}
+function skipInterlude() {
+  if (!interlude) return;
+  engine.seek(interlude.resumeAt);
+  toast(`Skipped the ${interlude.label.toLowerCase()}`);
+}
+
 // Frame loop: lyrics, progress, title card.
 function frame() {
   if (now && engine.mode) {
@@ -972,6 +1002,7 @@ function frame() {
     lyricsView.update(t);
     const d = engine.duration;
     $("#progress div").style.width = d ? `${Math.min(100, (t / d) * 100)}%` : "0";
+    showInterlude(lyricsView.interludeAt(t));
     const card = $("#titleCard");
     if (!card.hidden) {
       const firstShow = lyricsView.lines[0]?.showFrom ?? Infinity;
@@ -980,6 +1011,7 @@ function frame() {
   } else if (!now) {
     $("#progress div").style.width = "0";
   }
+  if (!now || !engine.mode) showInterlude(null);
   requestAnimationFrame(frame);
 }
 
@@ -1000,6 +1032,7 @@ const actions = {
   restart() {
     if (now) engine.seek(0);
   },
+  skipInterlude: () => skipInterlude(),
   melody: () => setMelody(MELODY_LEVELS[(MELODY_LEVELS.indexOf(settings.melodyGuide) + 1) % MELODY_LEVELS.length]),
   keyDown: () => setKey(engine.key - 1),
   keyUp: () => setKey(engine.key + 1),
@@ -1252,7 +1285,7 @@ function bindKeys() {
     // Media keys / shortcuts
     const shortcuts = {
       MediaPlayPause: "pause", MediaPlay: "pause", MediaPause: "pause", " ": "pause",
-      MediaTrackNext: "skip", MediaStop: "skip", n: "skip", N: "skip", g: "melody", G: "melody",
+      MediaTrackNext: "skip", MediaStop: "skip", n: "skip", N: "skip", i: "skipInterlude", I: "skipInterlude", g: "melody", G: "melody",
       "-": "keyDown", "+": "keyUp", "=": "keyUp", "[": "tempoDown", "]": "tempoUp",
       AudioVolumeDown: "volDown", AudioVolumeUp: "volUp", f: "fullscreen", F: "fullscreen", h: "toggleDock", H: "toggleDock",
     };
@@ -1366,6 +1399,7 @@ function publishState() {
         history: sung.map((h) => h.number),
         key: engine.key,
         melody: settings.melodyGuide,
+        interlude: interlude ? interlude.label : null,
         tempo: engine.tempo,
         volume: engine.volume,
         songCount: catalogue.length,
@@ -1418,7 +1452,7 @@ function handleCommand(c) {
       setMelody(c.value != null ? c.value : settings.melodyGuide === "off" ? "normal" : "off");
       break;
     default:
-      if (actions[c.type] && ["pause", "skip", "restart"].includes(c.type)) actions[c.type]();
+      if (actions[c.type] && ["pause", "skip", "restart", "skipInterlude"].includes(c.type)) actions[c.type]();
   }
 }
 
@@ -1493,6 +1527,7 @@ function boot() {
   bindSettings();
   bindSongList();
   bindQueue();
+  bindInterlude();
   bindDock();
   bindMedia();
   bindKeys();

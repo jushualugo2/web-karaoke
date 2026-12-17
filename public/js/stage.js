@@ -5,6 +5,7 @@ import { SceneRenderer, SCENE_IDS } from "./scenes.js";
 const GROUP_GAP = 7; // seconds of silence that splits lyrics into "pages"
 const PRE_ROLL = 4; // seconds lines appear before a group starts
 const COUNTDOWN_MIN_GAP = 5;
+const INTERLUDE_MIN = 12; // seconds without singing that count as an intro or interlude
 
 // ------------------------------------------------------------------ background
 export class Background {
@@ -194,6 +195,23 @@ export class LyricsView {
   refit() {
     for (let slot = 0; slot < 2; slot++) if (this.current[slot]) this._render(slot, this.current[slot]);
     this.placeCountdown();
+  }
+
+  /**
+   * The intro or instrumental break the song is in at time t, if it is long enough to
+   * mention: { label, left (seconds until the lyrics come back), resumeAt (where to skip to) }.
+   */
+  interludeAt(t) {
+    for (let i = 0; i < this.lines.length; i++) {
+      const next = this.lines[i];
+      const from = i ? this.lines[i - 1].end : 0;
+      if (t < from) return null;
+      if (t >= next.start) continue;
+      const resumeAt = next.start - PRE_ROLL - 2; // so the lines and the count-in show first
+      if (next.start - from < INTERLUDE_MIN || t < from + 1 || t >= resumeAt) return null;
+      return { label: i ? "Interlude" : "Intro", left: next.start - t, resumeAt };
+    }
+    return null;
   }
 
   get firstStart() {

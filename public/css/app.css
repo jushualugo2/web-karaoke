@@ -392,3 +392,18 @@ body.dock-hidden .panel { bottom: 16px; }
 /* Melody level shown on the button: S(oft) or L(oud) */
 #melodyBtn { position: relative; }
 #melodyBtn[data-level]:not([data-level=""])::after { content: attr(data-level); position: absolute; right: 2px; bottom: 2px; font-size: 10px; font-weight: 800; color: var(--accent-2); }
+
+/* Intro / instrumental break: what's happening, how long, and a way to skip it */
+#interlude { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); text-align: center; z-index: 6; pointer-events: none; animation: ilIn .5s both; }
+#interlude .il-label { white-space: nowrap; font-family: var(--ly-font); font-size: clamp(22px, min(7vh, 9vw), 90px); font-weight: 800; color: #fff; text-shadow: 0 4px 24px rgba(0,0,0,.6); letter-spacing: .04em; }
+#interlude .il-label span { background: linear-gradient(90deg, var(--accent), var(--accent-2)); -webkit-background-clip: text; background-clip: text; color: transparent; }
+#interlude .il-time { font-size: clamp(16px, 3.4vh, 40px); color: #dfe5ff; margin: .6vh 0 2vh; font-variant-numeric: tabular-nums; }
+#interlude button { pointer-events: auto; font-size: clamp(14px, 2.6vh, 28px); padding: .6em 1.4em; border-radius: 999px; background: rgba(255,255,255,.12); border: 1px solid rgba(255,255,255,.25); color: #fff; backdrop-filter: blur(8px); }
+#interlude button:hover, #interlude button:focus-visible { background: var(--accent); }
+@keyframes ilIn { from { opacity: 0; transform: translate(-50%, -40%); } }
+@media (min-width: 900px), (orientation: landscape) and (min-width: 560px) {
+  body.panel-open #interlude { left: calc((100vw - var(--stage-right, 0px)) / 2); }
+}
+@media (max-width: 899px) and (orientation: portrait), (max-width: 559px) {
+  body.panel-open #interlude { top: calc(52vh + 22px); transform: translateX(-50%); animation: none; }
+}

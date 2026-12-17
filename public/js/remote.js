@@ -70,6 +70,8 @@ function renderState() {
   $("#now").innerHTML = n ? `<b>${pad(n.number)}</b> ${esc(n.title)}${n.artist ? ` <span>· ${esc(n.artist)}</span>` : ""}` : "Nothing playing";
   $("#btnPause").textContent = n && !state.paused ? "⏸" : "▶";
   $("#rowPause").textContent = n && !state.paused ? "⏸ Pause" : "▶ Play";
+  $("#btnInterlude").hidden = !state.interlude;
+  if (state.interlude) $("#btnInterlude span").textContent = state.interlude.toLowerCase();
   $("#outKey").textContent = `${state.key > 0 ? "+" : ""}${state.key ?? 0}`;
   const mel = state.melody === true ? "normal" : state.melody || "off";
   $("#melodySeg").querySelectorAll("button").forEach((b) => b.classList.toggle("on", b.dataset.v === mel));
@@ -253,6 +255,7 @@ function bind() {
     if (b) send({ type: "melody", value: b.dataset.v });
   });
   $("#btnSkip").addEventListener("click", () => send({ type: "skip" }));
+  $("#btnInterlude").addEventListener("click", () => send({ type: "skipInterlude" }));
 }
 
 bind();
