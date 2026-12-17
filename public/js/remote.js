@@ -71,10 +71,8 @@ function renderState() {
   $("#btnPause").textContent = n && !state.paused ? "⏸" : "▶";
   $("#rowPause").textContent = n && !state.paused ? "⏸ Pause" : "▶ Play";
   $("#outKey").textContent = `${state.key > 0 ? "+" : ""}${state.key ?? 0}`;
-  const mel = state.melody === true;
-  $("#btnMelody").textContent = `♪ Melody: ${mel ? "On" : "Off"}`;
-  $("#btnMelody").setAttribute("aria-pressed", String(mel));
-  $("#btnMelody").classList.toggle("off", !mel);
+  const mel = state.melody === true ? "normal" : state.melody || "off";
+  $("#melodySeg").querySelectorAll("button").forEach((b) => b.classList.toggle("on", b.dataset.v === mel));
   $("#outTempo").textContent = `${Math.round((state.tempo ?? 1) * 100)}%`;
   $("#outVol").textContent = Math.round((state.volume ?? 0.8) * 100);
   renderLyrics(state.lyrics);
@@ -250,7 +248,10 @@ function bind() {
     }),
   );
   $("#btnPause").addEventListener("click", () => send({ type: "pause" }));
-  $("#btnMelody").addEventListener("click", () => send({ type: "melody", value: state.melody !== true }));
+  $("#melodySeg").addEventListener("click", (e) => {
+    const b = e.target.closest("button");
+    if (b) send({ type: "melody", value: b.dataset.v });
+  });
   $("#btnSkip").addEventListener("click", () => send({ type: "skip" }));
 }
 

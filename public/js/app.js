@@ -1,5 +1,5 @@
 import { qrcode } from "../vendor/libs.js";
-import { Engine, autoQuality, cpuBench } from "./engine.js";
+import { Engine, autoQuality, cpuBench, MELODY_LEVELS } from "./engine.js";
 import { Background, LyricsView } from "./stage.js";
 import { lyricsFromMidi, lyricsFromLrc } from "./lyrics.js";
 import {
@@ -25,7 +25,7 @@ const DEFAULTS = {
   cameraId: "",
   shade: 0.3,
   fontSize: 6,
-  melodyGuide: false, // play the sung melody as a guide (off: the singer carries the tune)
+  melodyGuide: "off", // the sung melody as a guide: off | soft | normal | loud
   font: "party",
   position: "bottom",
   colorBase: "#ffffff",
@@ -54,6 +54,7 @@ const FONTS = {
   condensed: '"Arial Narrow", "Roboto Condensed", "Segoe UI", sans-serif',
 };
 const settings = { ...DEFAULTS, ...JSON.parse(localStorage.getItem("wk-settings") || "{}") };
+if (typeof settings.melodyGuide === "boolean") settings.melodyGuide = settings.melodyGuide ? "normal" : "off"; // 1.12 stored on/off
 // Fonts and backgrounds added in v2: move older settings onto the new defaults once.
 if (!settings.v3) {
   settings.v3 = true;
@@ -69,6 +70,7 @@ saveSettings(); // keep one-time setting changes above
 // ================================================================ state
 const engine = new Engine($("#songVideo"));
 engine.melody = settings.melodyGuide;
+if (new URLSearchParams(location.search).has("debug")) window.wk = { engine }; // for testing from the console
 const bg = new Background();
 const lyricsView = new LyricsView($("#lyrics"), $("#countdown"));
 let lib = null; // scan result
@@ -998,7 +1000,7 @@ const actions = {
   restart() {
     if (now) engine.seek(0);
   },
-  melody: () => setMelody(!settings.melodyGuide),
+  melody: () => setMelody(MELODY_LEVELS[(MELODY_LEVELS.indexOf(settings.melodyGuide) + 1) % MELODY_LEVELS.length]),
   keyDown: () => setKey(engine.key - 1),
   keyUp: () => setKey(engine.key + 1),
   keyReset: () => setKey(0),
@@ -1029,13 +1031,16 @@ function setKey(k) {
   updateHud();
   publishState();
 }
-function setMelody(on) {
-  settings.melodyGuide = !!on;
+function setMelody(level) {
+  if (level === true) level = "normal";
+  if (!MELODY_LEVELS.includes(level)) level = "off";
+  settings.melodyGuide = level;
   saveSettings();
-  engine.setMelody(settings.melodyGuide);
-  if (now && now.song.kind !== "midi") toast(`Melody ${on ? "on" : "off"} (works on MIDI/KAR songs)`);
-  else if (now && !engine.melodyChannels.length) toast(`Melody ${on ? "on" : "off"}. This song has no separate melody part.`);
-  else toast(`Melody ${on ? "on" : "off"}`);
+  engine.setMelody(level);
+  const say = `Melody: ${level[0].toUpperCase() + level.slice(1)}`;
+  if (now && now.song.kind !== "midi") toast(`${say} (works on MIDI/KAR songs)`);
+  else if (now && !engine.melodyChannels.length) toast(`${say}. This song has no separate melody part.`);
+  else toast(say);
   updateHud();
   publishState();
 }
@@ -1066,9 +1071,11 @@ function updateHud() {
   const q = $("#hudQueue");
   q.hidden = !queue.length;
   q.textContent = queue.length ? `Next: ${queue[0].singer ? `🎤 ${queue[0].singer} – ` : ""}${songLabel(queue[0])}${queue.length > 1 ? `  (+${queue.length - 1})` : ""}` : "";
-  $("#melodyIcon").setAttribute("href", settings.melodyGuide ? "#i-melody" : "#i-melody-off");
-  $("#melodyBtn").setAttribute("aria-pressed", String(settings.melodyGuide));
-  $("#melodyBtn").classList.toggle("off", !settings.melodyGuide);
+  const mel = settings.melodyGuide !== "off";
+  $("#melodyIcon").setAttribute("href", mel ? "#i-melody" : "#i-melody-off");
+  $("#melodyBtn").setAttribute("aria-pressed", String(mel));
+  $("#melodyBtn").classList.toggle("off", !mel);
+  $("#melodyBtn").dataset.level = mel ? { soft: "S", normal: "", loud: "L" }[settings.melodyGuide] : "";
   $("#keyReadout").textContent = `${engine.key > 0 ? "+" : ""}${engine.key}`;
   $("#tempoReadout").textContent = `${Math.round(engine.tempo * 100)}%`;
   $("#volReadout").textContent = Math.round(engine.volume * 100);
@@ -1408,7 +1415,7 @@ function handleCommand(c) {
       setLyricSetting(String(c.key), c.value);
       break;
     case "melody":
-      setMelody(c.value != null ? !!c.value : !settings.melodyGuide);
+      setMelody(c.value != null ? c.value : settings.melodyGuide === "off" ? "normal" : "off");
       break;
     default:
       if (actions[c.type] && ["pause", "skip", "restart"].includes(c.type)) actions[c.type]();

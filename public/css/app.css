@@ -389,3 +389,6 @@ body.dock-hidden .panel { bottom: 16px; }
 
 /* Melody guide button: dimmed while the melody is off */
 #melodyBtn.off { color: var(--muted); }
+/* Melody level shown on the button: S(oft) or L(oud) */
+#melodyBtn { position: relative; }
+#melodyBtn[data-level]:not([data-level=""])::after { content: attr(data-level); position: absolute; right: 2px; bottom: 2px; font-size: 10px; font-weight: 800; color: var(--accent-2); }

@@ -116,6 +116,9 @@ export function findMelody(midi) {
   return score.map((_, ch) => ch).filter((ch) => ch === top || (score[ch] >= 0.9 && same(ch) >= 0.8));
 }
 
+export const MELODY_LEVELS = ["off", "soft", "normal", "loud"];
+const MELODY_GAIN = { off: 0, soft: 0.4, normal: 1, loud: 2.5 };
+
 const KEY_SYSEX = (k) => [0x7f, 0x7f, 0x04, 0x04, 0x00, 64 + k, 0xf7]; // GM2 master coarse tuning
 
 class WorkletMidi {
@@ -192,7 +195,7 @@ class WorkletMidi {
   get duration() { return this.seq.duration || 0; }
   set rate(r) { this.seq.playbackRate = r; }
   set gain(v) { this._gain = v; this.synth.setSystemParameter("gain", v); }
-  mute(ch, on) { this.synth.midiChannels[ch]?.setSystemParameter("isMuted", on); }
+  chParam(ch, name, v) { this.synth.midiChannels[ch]?.setSystemParameter(name, v); }
   set key(k) {
     this.synth.lockMIDIParameter("keyShift", false);
     this.synth.systemExclusive(KEY_SYSEX(k));
@@ -262,10 +265,10 @@ class MainThreadMidi {
   get duration() { return this.seq.duration || 0; }
   set rate(r) { this.seq.playbackRate = r; }
   set gain(v) { this.synth.setSystemParameter("gain", v); }
-  mute(ch, on) {
+  chParam(ch, name, v) {
     const c = this.synth.midiChannels[ch];
-    if (c?.setSystemParameter) c.setSystemParameter("isMuted", on);
-    else if (c) { c.systemParameters.isMuted = on; if (on) c.stopAllNotes?.(true); }
+    if (c?.setSystemParameter) c.setSystemParameter(name, v);
+    else if (c) { c.systemParameters[name] = v; if (name === "isMuted" && v) c.stopAllNotes?.(true); }
   }
   set key(k) {
     this.synth.lockMIDIParameter("keyShift", false);
@@ -281,7 +284,7 @@ export class Engine {
     this.midi = null;
     this.mode = null; // "midi" | "media" | null
     this.key = 0;
-    this.melody = false; // play the sung melody (guide)
+    this.melody = "off"; // the sung melody (guide): off | soft | normal | loud
     this.melodyChannels = []; // where it is in the current song
     this.tempo = 1;
     this.volume = 0.8;
@@ -487,16 +490,21 @@ export class Engine {
     if (this.midi) this.midi.key = this.key;
   }
 
-  /** Melody guide on or off (MIDI songs only). */
-  setMelody(on) {
-    this.melody = !!on;
+  /** Melody guide level (MIDI songs only): off, soft, normal or loud. */
+  setMelody(level) {
+    this.melody = MELODY_GAIN[level] != null ? level : "off";
     this.applyMelody();
   }
 
   applyMelody() {
-    if (!this.midi?.mute) return;
+    if (!this.midi?.chParam) return;
+    const g = MELODY_GAIN[this.melody] ?? 0;
     for (let ch = 0; ch < 16; ch++) {
-      try { this.midi.mute(ch, !this.melody && this.melodyChannels.includes(ch)); } catch { /* no such channel */ }
+      const mel = this.melodyChannels.includes(ch);
+      try {
+        this.midi.chParam(ch, "isMuted", mel && g === 0);
+        this.midi.chParam(ch, "gain", mel && g > 0 ? g : 1);
+      } catch { /* no such channel */ }
     }
   }
 }
