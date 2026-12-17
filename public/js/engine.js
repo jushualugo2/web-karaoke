@@ -326,6 +326,18 @@ export class Engine {
     }
     this.midi.gain = this.volume;
     this._applyQuality();
+    // What the backgrounds dance to: the synth's output, measured, never heard twice.
+    this.analyser = this.ctx.createAnalyser();
+    this.analyser.fftSize = 1024;
+    this.analyser.smoothingTimeConstant = 0.35;
+    this.analyser.minDecibels = -85; // range for loud synth music, so bars and bass are not stuck at the top
+    this.analyser.maxDecibels = -12;
+    (this.midi.node || this.midi.synth).connect(this.analyser);
+  }
+
+  /** True while a MIDI song is audibly playing (the backgrounds only move to real music). */
+  get beating() {
+    return this.mode === "midi" && !this.paused;
   }
 
   /** "auto", "best", "balanced" or "light". Choosing Auto again forgets what it learned. */

@@ -70,8 +70,9 @@ saveSettings(); // keep one-time setting changes above
 // ================================================================ state
 const engine = new Engine($("#songVideo"));
 engine.melody = settings.melodyGuide;
-if (new URLSearchParams(location.search).has("debug")) window.wk = { engine, get lyrics() { return lyricsView; } }; // for testing from the console
+if (new URLSearchParams(location.search).has("debug")) window.wk = { engine, get bg() { return bg; }, get lyrics() { return lyricsView; } }; // for testing from the console
 const bg = new Background();
+bg.scenes.beat.source = () => (engine.beating ? engine.analyser : null); // backgrounds move to the music
 const lyricsView = new LyricsView($("#lyrics"), $("#countdown"));
 let lib = null; // scan result
 let catalogue = []; // numbered songs
