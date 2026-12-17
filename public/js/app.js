@@ -1,5 +1,6 @@
 import { qrcode } from "../vendor/libs.js";
 import { Engine, autoQuality, cpuBench, MELODY_LEVELS } from "./engine.js";
+import { Scorer, melodyNotes } from "./score.js";
 import { Background, LyricsView } from "./stage.js";
 import { lyricsFromMidi, lyricsFromLrc } from "./lyrics.js";
 import {
@@ -38,6 +39,7 @@ const DEFAULTS = {
   bold: true,
   upper: false,
   titleCard: true,
+  score: true, // score each song by listening through the microphone
   countdown: true,
   resetKey: true,
   dockHidden: false, // control bar hidden with its Hide button
@@ -225,6 +227,7 @@ function bindSettings() {
   bind("#setBold", "bold", { type: "checked" });
   bind("#setUpper", "upper", { type: "checked" });
   bind("#setTitleCard", "titleCard", { type: "checked" });
+  bind("#setScore", "score", { type: "checked", after: (on) => { if (!on) scorer?.stop(); } });
   bind("#setCountdown", "countdown", { type: "checked" });
   bind("#setResetKey", "resetKey", { type: "checked" });
 
@@ -841,6 +844,8 @@ async function playNext() {
 
 function stopAll() {
   playToken++;
+  scorer?.stop();
+  $("#scoreCard").hidden = true;
   engine.stop();
   now = null;
   lyricsView.load([]);
@@ -855,6 +860,8 @@ function stopAll() {
 
 async function startSong(song) {
   bg.newSong();
+  scorer?.stop();
+  $("#scoreCard").hidden = true;
   const token = ++playToken;
   engine.stop();
   lyricsView.load([]);
@@ -904,6 +911,7 @@ async function startSong(song) {
       lyricsView.load(lyr.lines);
       showTitleCard(song, lyr);
       await engine.playMidi(buf, song.entry.name);
+      startScore(token);
     } else {
       if (song.entry.lrc) {
         try {
@@ -941,8 +949,54 @@ engine.onQualityDrop = (name) => {
 };
 engine.onEnded = () => {
   const token = playToken;
-  setTimeout(() => token === playToken && playNext(), 1200);
+  const shown = showScore();
+  setTimeout(() => token === playToken && playNext(), shown ? 6500 : 1200);
 };
+
+// ---------------------------------------------------------------- singing score
+let scorer = null;
+async function startScore(token) {
+  scorer?.stop();
+  if (!settings.score || !engine.song || !engine.melodyChannels.length) return;
+  scorer ??= new Scorer(engine.ctx);
+  const wasDenied = scorer.denied;
+  if (!(await scorer.enable())) {
+    if (!wasDenied) toast("No microphone access, so no score. Turn Score off in Settings to stop asking.");
+    return;
+  }
+  if (token !== playToken) return;
+  scorer.start(melodyNotes(engine.song, engine.melodyChannels), () => ({ t: engine.currentTime, key: engine.key, playing: engine.beating }));
+  scorer.song = now?.song;
+}
+
+/** At a song's natural end: shows the score card. Returns true if it did. */
+function showScore() {
+  if (!scorer?._timer || !settings.score) return false;
+  scorer.stop();
+  const r = scorer.result();
+  if (!r) return false;
+  const song = scorer.song;
+  const card = $("#scoreCard");
+  const msg = !r.heard ? "We didn't hear you sing" : r.score >= 95 ? "Superstar! 🌟" : r.score >= 88 ? "Amazing!" : r.score >= 78 ? "Great singing!" : r.score >= 65 ? "Nice job!" : "Keep practicing!";
+  $(".sc-msg", card).textContent = msg;
+  $(".sc-who", card).textContent = song?.singer ? `🎤 ${song.singer}` : song ? song.title : "";
+  $(".sc-stars", card).textContent = r.heard ? "★★★★★".slice(0, Math.max(1, Math.round((r.score - 40) / 12))).padEnd(5, "☆") : "";
+  const num = $(".sc-num", card);
+  card.hidden = false;
+  card.classList.toggle("low", !r.heard);
+  const target = r.heard ? r.score : 0, t0 = performance.now();
+  const step = (now) => {
+    const k = Math.min(1, (now - t0) / 1600);
+    num.textContent = r.heard ? Math.round(target * (1 - Math.pow(1 - k, 3))) : "—";
+    if (k < 1 && !card.hidden) requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
+  setTimeout(() => (card.hidden = true), 6200);
+  lastScore = { score: r.heard ? r.score : null, title: song?.title || "", singer: song?.singer || "" };
+  publishState();
+  return true;
+}
+let lastScore = null;
 
 // Songs sung on this screen, newest first (the remote's "Recent" list).
 const sung = JSON.parse(localStorage.getItem("wk-sung") || "[]");
@@ -1401,6 +1455,8 @@ function publishState() {
         key: engine.key,
         melody: settings.melodyGuide,
         interlude: interlude ? interlude.label : null,
+        score: settings.score,
+        lastScore,
         tempo: engine.tempo,
         volume: engine.volume,
         songCount: catalogue.length,
@@ -1448,6 +1504,14 @@ function handleCommand(c) {
       break;
     case "lyrics":
       setLyricSetting(String(c.key), c.value);
+      break;
+    case "score":
+      settings.score = !!c.value;
+      saveSettings();
+      if ($("#setScore")) $("#setScore").checked = settings.score;
+      if (!settings.score) scorer?.stop();
+      toast(`Score ${settings.score ? "on" : "off"}`);
+      publishState();
       break;
     case "melody":
       setMelody(c.value != null ? c.value : settings.melodyGuide === "off" ? "normal" : "off");

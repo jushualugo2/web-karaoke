@@ -41,6 +41,14 @@
 
   <div id="countdown" hidden></div>
 
+  <div id="scoreCard" hidden>
+    <div class="sc-label">SCORE</div>
+    <div class="sc-num">0</div>
+    <div class="sc-stars"></div>
+    <div class="sc-msg"></div>
+    <div class="sc-who"></div>
+  </div>
+
   <div id="interlude" hidden>
     <div class="il-label">♪ <span>Interlude</span> ♪</div>
     <div class="il-time"></div>
@@ -303,6 +311,7 @@
     <fieldset>
       <legend>Playback</legend>
       <label class="row"><span>Show title before song</span><input id="setTitleCard" type="checkbox"></label>
+      <label class="row"><span>Score each song (listens with the microphone)</span><input id="setScore" type="checkbox"></label>
       <label class="row"><span>Countdown before lyrics</span><input id="setCountdown" type="checkbox"></label>
       <label class="row"><span>Reset key and tempo each song</span><input id="setResetKey" type="checkbox"></label>
     </fieldset>

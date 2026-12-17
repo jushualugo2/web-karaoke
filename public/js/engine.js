@@ -408,8 +408,10 @@ export class Engine {
     this.mode = "midi";
     this._endToken++;
     try {
-      this.melodyChannels = findMelody(BasicMIDI.fromArrayBuffer(buffer.slice(0), fileName));
+      this.song = BasicMIDI.fromArrayBuffer(buffer.slice(0), fileName); // parsed, for the melody and the score
+      this.melodyChannels = findMelody(this.song);
     } catch {
+      this.song = null;
       this.melodyChannels = [];
     }
     await this.midi.play(buffer, fileName, this.tempo);

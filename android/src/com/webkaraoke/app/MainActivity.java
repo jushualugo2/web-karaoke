@@ -105,13 +105,19 @@ public class MainActivity extends Activity {
         web.setWebChromeClient(new WebChromeClient() {
             @Override
             public void onPermissionRequest(PermissionRequest request) {
-                // Camera background on this device: allow if the app has camera permission.
-                if (checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
-                    request.grant(request.getResources());
-                } else {
-                    requestPermissions(new String[]{Manifest.permission.CAMERA}, 3);
-                    request.deny();
+                // Camera (background) and microphone (singing score): the page gets what the
+                // app itself may use; Android is asked first if needed, and the page waits.
+                java.util.List<String> need = new java.util.ArrayList<>();
+                for (String r : request.getResources()) {
+                    if (PermissionRequest.RESOURCE_VIDEO_CAPTURE.equals(r)) need.add(Manifest.permission.CAMERA);
+                    if (PermissionRequest.RESOURCE_AUDIO_CAPTURE.equals(r)) need.add(Manifest.permission.RECORD_AUDIO);
                 }
+                java.util.List<String> missing = new java.util.ArrayList<>();
+                for (String p : need) if (checkSelfPermission(p) != PackageManager.PERMISSION_GRANTED) missing.add(p);
+                if (missing.isEmpty()) { request.grant(request.getResources()); return; }
+                if (pendingWebPermission != null) pendingWebPermission.deny();
+                pendingWebPermission = request;
+                requestPermissions(missing.toArray(new String[0]), 3);
             }
         });
         setContentView(web);
@@ -119,6 +125,8 @@ public class MainActivity extends Activity {
         else web.loadUrl("file:///android_asset/www/activate.html"); // nothing runs until the access password is entered
         handleInstallStatus(getIntent());
     }
+
+    private PermissionRequest pendingWebPermission; // a page's camera/mic request waiting for Android's answer
 
     /** Starts the server and loads the control page (only once activated). */
     private void startApp() {
@@ -305,6 +313,13 @@ public class MainActivity extends Activity {
     @Override
     public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode == 3 && pendingWebPermission != null) {
+            boolean all = grantResults.length > 0;
+            for (int g : grantResults) all &= g == PackageManager.PERMISSION_GRANTED;
+            if (all) pendingWebPermission.grant(pendingWebPermission.getResources());
+            else pendingWebPermission.deny();
+            pendingWebPermission = null;
+        }
         autoSetup();
         KaraokeService.rescan(this);
         if (loaded) web.evaluateJavascript("window.onAndroidResume && onAndroidResume()", null);

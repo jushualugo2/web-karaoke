@@ -407,3 +407,14 @@ body.dock-hidden .panel { bottom: 16px; }
 @media (max-width: 899px) and (orientation: portrait), (max-width: 559px) {
   body.panel-open #interlude { top: calc(52vh + 22px); transform: translateX(-50%); animation: none; }
 }
+
+/* Score card after a song */
+#scoreCard { position: absolute; inset: 0; z-index: 30; display: flex; flex-direction: column; align-items: center; justify-content: center; background: radial-gradient(circle at 50% 45%, rgba(40,20,80,.82), rgba(5,4,14,.92)); animation: scIn .45s both; text-align: center; }
+#scoreCard[hidden] { display: none; }
+.sc-label { font-size: clamp(16px, 3.4vh, 40px); letter-spacing: .4em; color: var(--accent-2); font-weight: 800; }
+.sc-num { font-family: var(--ly-font); font-size: clamp(90px, min(28vh, 40vw), 320px); font-weight: 900; line-height: 1; background: linear-gradient(180deg, #fff, #ffd34d 60%, #ff7a3d); -webkit-background-clip: text; background-clip: text; color: transparent; filter: drop-shadow(0 6px 30px rgba(255,180,60,.35)); font-variant-numeric: tabular-nums; }
+.sc-stars { font-size: clamp(26px, 6vh, 70px); color: #ffd34d; letter-spacing: .15em; margin: 1vh 0; }
+.sc-msg { font-family: var(--ly-font); font-size: clamp(24px, 6vh, 72px); font-weight: 800; color: #fff; }
+.sc-who { margin-top: 1.4vh; font-size: clamp(16px, 3.4vh, 40px); color: #dfe5ff; }
+#scoreCard.low .sc-num { font-size: clamp(60px, 16vh, 200px); opacity: .5; }
+@keyframes scIn { from { opacity: 0; transform: scale(1.08); } }
