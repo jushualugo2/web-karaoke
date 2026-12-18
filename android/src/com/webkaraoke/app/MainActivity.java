@@ -229,8 +229,18 @@ public class MainActivity extends Activity {
         super.onDestroy();
     }
 
+    private boolean fullscreen;
+
+    /** A dialog (such as the microphone question) can bring the system bars back: hide them again. */
+    @Override
+    public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        if (hasFocus && fullscreen) setFullscreen(true);
+    }
+
     @SuppressWarnings("deprecation")
     private void setFullscreen(boolean on) {
+        fullscreen = on;
         View d = getWindow().getDecorView();
         d.setSystemUiVisibility(on
                 ? View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
