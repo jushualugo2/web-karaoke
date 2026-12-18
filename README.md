@@ -63,7 +63,7 @@ WebKaraoke/
 ```
 
 Song numbers come from the file name: `01234 - Title - Artist.kar`. Files without a number are
-numbered automatically. If your files are named `Artist - Title`, change it in **Settings → Library**.
+numbered automatically. If your files are named `Artist - Title`, change it in **Settings → General → More options**.
 
 ### Base song pack (tens of thousands of songs)
 
@@ -89,7 +89,7 @@ the base songs. Run the pack tool again only when the base set changes.
 | --- | --- |
 | `0`–`9` then `Enter` | Reserve a song by number (`Shift+Enter` = reserve as next song) |
 | `S` | Search songs (`Enter` reserve, `P` reserve as next song, `→` play now) |
-| `Q` / `M` / `O` / `R` | Queue / Media player / Settings / Phone remote |
+| `Q` / `M` / `O` / `R` | Queue / Media player (when the folder has videos or music) / Settings / Phone remote |
 | `Space` | Play / pause |
 | `N` | Next song |
 | `-` / `+` | Key down / up (MIDI/KAR songs) |

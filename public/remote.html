@@ -6,11 +6,14 @@
 <meta name="theme-color" content="#070a14">
 <title>Karaoke Remote</title>
 <link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="css/fonts.css">
+<link rel="stylesheet" href="css/controls.css">
 <link rel="stylesheet" href="css/remote.css">
 </head>
 <body>
 <header id="top">
   <div id="conn" class="dot" title="Connection"></div>
+  <div id="bars" aria-hidden="true"><i></i><i></i><i></i></div>
   <div id="nowWrap">
     <div class="label">Now playing</div>
     <div id="now">—</div>
@@ -53,9 +56,9 @@
     <div class="ctl">
       <h3>Key</h3>
       <div class="stepper">
-        <button data-c="key" data-delta="-1">♭ −</button>
+        <button data-c="key" data-delta="-1">− Lower</button>
         <output id="outKey">0</output>
-        <button data-c="key" data-delta="1">♯ +</button>
+        <button data-c="key" data-delta="1">+ Higher</button>
       </div>
       <button class="link" data-c="key" data-value="0">Reset key</button>
     </div>
@@ -80,44 +83,14 @@
       <h3>♪ Melody guide</h3>
       <div class="seg" id="melodySeg"><button data-v="off">Off</button><button data-v="soft">Soft</button><button data-v="normal">Normal</button><button data-v="loud">Loud</button></div>
     </div>
-    <div class="ctl row3">
-      <button data-c="restart">⏮ Restart</button>
-      <button data-c="pause" id="rowPause">⏸ Pause</button>
-      <button data-c="skip">⏭ Next</button>
+    <div class="ctl row2">
+      <button data-c="restart">⏮ Start over</button>
+      <button id="btnScore" aria-pressed="false">🏆 Score: <span>On</span></button>
     </div>
-    <div class="ctl lyr" id="sndCtl">
-      <h3>Sound quality</h3>
-      <div class="seg" data-ly="quality"><button data-v="auto">Auto</button><button data-v="best">Best</button><button data-v="balanced">Balanced</button><button data-v="light">Light</button></div>
-      <p class="hint">Choppy or "dragging" sound? Pick Balanced or Light.</p>
-    </div>
-    <div class="ctl lyr" id="lyrCtl">
-      <h3>Lyrics</h3>
-      <label class="lrow"><span>Size <em data-out="fontSize"></em></span><input data-ly="fontSize" type="range" min="3" max="10" step="0.25"></label>
-      <label class="lrow"><span>Font</span>
-        <select data-ly="font">
-          <option value="party">Party</option><option value="bubbly">Bubbly</option><option value="poster">Poster</option>
-          <option value="friendly">Friendly</option><option value="clean">Clean</option><option value="sans">System sans</option>
-          <option value="serif">Serif</option><option value="condensed">Condensed</option>
-        </select>
-      </label>
-      <div class="lrow"><span>Position</span>
-        <div class="seg" data-ly="position"><button data-v="top">Top</button><button data-v="center">Middle</button><button data-v="bottom">Bottom</button></div>
-      </div>
-      <div class="lrow"><span>Line layout</span>
-        <div class="seg" data-ly="lineAlign"><button data-v="stagger">Staggered</button><button data-v="center">Center</button><button data-v="left">Left</button></div>
-      </div>
-      <div class="lrow colors">
-        <label><input data-ly="colorBase" type="color"><span>Not yet sung</span></label>
-        <label><input data-ly="colorSung" type="color"><span>Sung</span></label>
-      </div>
-      <label class="lrow"><span>Outline <em data-out="outline"></em></span><input data-ly="outline" type="range" min="0" max="6" step="0.5"></label>
-      <label class="lrow"><span>Line spacing <em data-out="lineGap"></em></span><input data-ly="lineGap" type="range" min="0" max="2" step="0.05"></label>
-      <label class="lrow"><span>Side margin <em data-out="sideMargin"></em></span><input data-ly="sideMargin" type="range" min="0" max="30" step="1"></label>
-      <div class="lrow toggles">
-        <label><input data-ly="bold" type="checkbox"><span>Bold</span></label>
-        <label><input data-ly="upper" type="checkbox"><span>UPPERCASE</span></label>
-      </div>
-    </div>
+    <details class="ctl" id="lyrCtl" open>
+      <summary><h3>✨ Lyrics design</h3></summary>
+      <div id="lyricControls"></div>
+    </details>
   </section>
 </main>
 

@@ -10,7 +10,7 @@
 </script>
 <style>
   html.locked body > :not(#lock) { visibility: hidden; }
-  #lock { position: fixed; inset: 0; z-index: 50; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px;
+  #lock { position: fixed; top: 0; right: 0; bottom: 0; left: 0; z-index: 50; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px;
           padding: 24px; background: radial-gradient(120% 70% at 50% 0%, #2a1240 0%, #070a14 65%); }
   #lock[hidden] { display: none; }
   #lock .lk-logo { font-size: 44px; }
@@ -22,9 +22,15 @@
   .pins i.on { background: #ff4f9a; border-color: #ff4f9a; }
   .pins.shake { animation: shake .35s; }
   @keyframes shake { 25% { transform: translateX(-10px); } 75% { transform: translateX(10px); } }
-  .keys { display: grid; grid-template-columns: repeat(3, 76px); gap: 14px; margin-top: 8px; }
-  .keys button { height: 76px; border-radius: 50%; border: 1px solid rgba(255,255,255,.08); background: #11182f; color: #eef1fb;
+  /* keys shrink on short screens, so the whole pad always fits */
+  .keys { --k: 76px; --k: min(76px, 10vh, 24vw); display: grid; grid-template-columns: repeat(3, var(--k)); gap: 14px; gap: min(14px, 2vh); margin-top: 8px; }
+  .keys button { padding: 0; height: var(--k); border-radius: 50%; border: 1px solid rgba(255,255,255,.08); background: #11182f; color: #eef1fb;
                  font: 600 28px system-ui, Roboto, sans-serif; cursor: pointer; }
+  @media (orientation: landscape) and (max-height: 480px) {
+    #lock { gap: 6px; padding: 8px; } #lock .lk-logo { display: none; }
+    .keys { --k: min(76px, 13vh); margin-top: 0; } .keys button { font-size: 20px; }
+    #lkCancel { padding: 2px 12px; }
+  }
   .keys button:active { background: #182142; }
   .keys button.ok { background: linear-gradient(135deg, #ff4f9a, #b44dff); border: 0; font-size: 24px; }
   .keys button.fn { background: none; border: 0; font-size: 24px; color: #8a94b4; }
@@ -46,6 +52,12 @@
   html { background: radial-gradient(120% 60% at 50% -10%, #2a1240 0%, var(--bg) 60%) fixed, var(--bg); min-height: 100%; }
   body { padding: 20px 16px 28px; max-width: 560px; margin: 0 auto; }
   [hidden] { display: none !important; }
+
+  @keyframes rise { from { opacity: 0; transform: translateY(16px); } }
+  body > header, body > .card, body > .actions { animation: rise .45s both cubic-bezier(.2,1.2,.4,1); }
+  body > .actions { animation-delay: .07s; } body > .card ~ .card { animation-delay: .14s; }
+  button { touch-action: manipulation; transition: transform .15s; }
+  button:active { transform: scale(.96); }
 
   header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 18px; }
   .logo { font-size: 24px; font-weight: 300; }
@@ -69,9 +81,15 @@
   .actions { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 14px; }
   .tile { border: 0; border-radius: 22px; padding: 20px 14px; color: #fff; font: inherit; font-weight: 800; font-size: 17px;
           display: flex; flex-direction: column; align-items: center; gap: 8px; cursor: pointer; }
+  .tile { position: relative; overflow: hidden; }
   .tile i { font-style: normal; font-size: 34px; }
+  .tile.sing::after { content: ""; position: absolute; top: 0; bottom: 0; left: -60%; width: 40%; transform: skewX(-20deg); background: linear-gradient(90deg, transparent, rgba(255,255,255,.35), transparent); animation: gleam 4.5s ease-in-out infinite; }
+  @keyframes gleam { 0%, 55% { left: -60%; } 85%, 100% { left: 130%; } }
+  @media (prefers-reduced-motion: reduce) { * { animation: none !important; } }
+  .head h2 { font-size: 18px; }
+  @media (max-width: 330px) { .connect { flex-direction: column; text-align: center; } .stats { grid-template-columns: repeat(2, 1fr); } }
   .tile.sing { background: linear-gradient(135deg, #ff4f9a, #b44bff); box-shadow: 0 10px 30px rgba(255,79,154,.25); }
-  .tile.remote { background: var(--card2); border: 1px solid var(--line); }
+  .tile.remote { background: linear-gradient(135deg, #2b6bff, #3ec7ff); box-shadow: 0 10px 30px rgba(62,140,255,.25); }
 
   /* Library */
   .head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }

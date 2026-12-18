@@ -60,6 +60,16 @@ for (const d of ["assets/www", "gen", "classes", "dex"]) mkdirSync(join(build, d
 if (!existsSync(join(root, "public", "vendor", "libs.js"))) run(process.execPath, [join(root, "build.mjs")], { cwd: root });
 cpSync(join(root, "public"), join(build, "assets", "www"), { recursive: true });
 cpSync(join(here, "web"), join(build, "assets", "www"), { recursive: true });
+// Written for current browsers, shipped for old ones too: phones that never updated their
+// WebView, and TV browsers that open the phone's address.
+{
+  const { transformSync } = await import("esbuild");
+  for (const f of [...walk(join(build, "assets", "www"), ".js"), ...walk(join(build, "assets", "www"), ".css")]) {
+    const css = f.endsWith(".css");
+    const out = transformSync(readFileSync(f, "utf8"), { loader: css ? "css" : "js", target: "chrome80", minify: /vendor/.test(f), legalComments: "inline" });
+    writeFileSync(f, out.code);
+  }
+}
 console.log("1/6 Web app copied");
 
 // 2. Resources

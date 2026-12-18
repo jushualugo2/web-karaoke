@@ -1,4 +1,6 @@
 // Phone remote: talks to the main screen through the local server.
+import { lyricPanel } from "./lyric-panel.js";
+
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 let padWidth = 5;
@@ -57,19 +59,22 @@ function connect() {
 
 // ------------------------------------------------------------ UI
 let toastTimer;
-function toast(msg) {
+function toast(msg, ms = 2200) {
   const t = $("#toast");
   t.textContent = msg;
   t.classList.add("show");
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => t.classList.remove("show"), 2200);
+  toastTimer = setTimeout(() => t.classList.remove("show"), ms);
 }
 
 function renderState() {
   const n = state.now;
   $("#now").innerHTML = n ? `<b>${pad(n.number)}</b> ${esc(n.title)}${n.artist ? ` <span>· ${esc(n.artist)}</span>` : ""}` : "Nothing playing";
   $("#btnPause").textContent = n && !state.paused ? "⏸" : "▶";
-  $("#rowPause").textContent = n && !state.paused ? "⏸ Pause" : "▶ Play";
+  $("#top").classList.toggle("playing", !!n && !state.paused);
+  $("#btnScore span").textContent = state.score ? "On" : "Off";
+  $("#btnScore").setAttribute("aria-pressed", String(!!state.score));
+  showScore(state.lastScore);
   $("#btnInterlude").hidden = !state.interlude;
   if (state.interlude) $("#btnInterlude span").textContent = state.interlude.toLowerCase();
   $("#outKey").textContent = `${state.key > 0 ? "+" : ""}${state.key ?? 0}`;
@@ -90,40 +95,26 @@ function renderState() {
 }
 
 // ------------------------------------------------------------ Lyrics settings
-const lyOut = { fontSize: (v) => Number(v).toFixed(1), outline: (v) => v, lineGap: (v) => Number(v).toFixed(2), sideMargin: (v) => `${v}%` };
-let lyEditing = 0; // while a slider is being dragged, don't let the screen's echo move it
+let syncLyrics = null;
 function renderLyrics(ly) {
-  $("#lyrCtl").hidden = $("#sndCtl").hidden = !ly;
-  if (!ly) return;
-  document.querySelectorAll("[data-ly]").forEach((el) => {
-    const k = el.dataset.ly, v = ly[k];
-    if (v == null) return;
-    if (el.classList.contains("seg")) el.querySelectorAll("button").forEach((b) => b.classList.toggle("on", b.dataset.v === v));
-    else if (el.type === "checkbox") el.checked = !!v;
-    else if (!(lyEditing && el === document.activeElement)) el.value = v;
-  });
-  document.querySelectorAll("[data-out]").forEach((o) => (o.textContent = lyOut[o.dataset.out](ly[o.dataset.out])));
+  $("#lyrCtl").hidden = !ly;
+  if (ly) syncLyrics(ly);
 }
 const lyTimers = {};
-function sendLyric(key, value, wait = 0) {
+function sendLyric(key, value, dragging) {
   clearTimeout(lyTimers[key]);
-  lyTimers[key] = setTimeout(() => send({ type: "lyrics", key, value }), wait);
-  if (state.lyrics) { state.lyrics[key] = value; renderLyrics(state.lyrics); }
+  lyTimers[key] = setTimeout(() => send({ type: "lyrics", key, value }), dragging ? 90 : 0);
+  if (state.lyrics && key in state.lyrics) { state.lyrics[key] = value; syncLyrics(state.lyrics); } // shown at once
 }
-function bindLyrics() {
-  document.querySelectorAll("[data-ly]").forEach((el) => {
-    const k = el.dataset.ly;
-    if (el.classList.contains("seg")) {
-      el.addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) sendLyric(k, b.dataset.v); });
-    } else if (el.type === "checkbox") {
-      el.addEventListener("change", () => sendLyric(k, el.checked));
-    } else if (el.type === "range") {
-      el.addEventListener("input", () => { lyEditing = 1; sendLyric(k, Number(el.value), 90); });
-      el.addEventListener("change", () => { lyEditing = 0; sendLyric(k, Number(el.value)); });
-    } else {
-      el.addEventListener(el.type === "color" ? "input" : "change", () => sendLyric(k, el.value, el.type === "color" ? 120 : 0));
-    }
-  });
+
+// The score of the song that just ended, once
+let scoreSeen;
+function showScore(s) {
+  const id = s ? `${s.at}` : "";
+  if (scoreSeen === undefined) { scoreSeen = id; return; } // one from before this page was opened
+  if (!s || id === scoreSeen) return;
+  scoreSeen = id;
+  if (s.score != null) toast(`🏆 ${s.score} points${s.singer ? ` – ${s.singer}` : ""}!`, 5000);
 }
 
 const MAX_RESULTS = 150;
@@ -182,7 +173,8 @@ function updatePad() {
 }
 
 function bind() {
-  bindLyrics();
+  syncLyrics = lyricPanel($("#lyricControls"), sendLyric);
+  $("#btnScore").addEventListener("click", () => send({ type: "score", value: !state.score }));
   $("#singer").value = localStorage.getItem("wk-singer") || "";
   $("#singer").addEventListener("input", () => localStorage.setItem("wk-singer", singer()));
   $("#listMode").addEventListener("click", (e) => {

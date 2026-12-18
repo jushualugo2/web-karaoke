@@ -20,13 +20,20 @@ export class Scorer {
     return !!this.analyser;
   }
 
+  /** Browsers only offer the microphone on the device itself or over https. */
+  get possible() {
+    return !!navigator.mediaDevices?.getUserMedia;
+  }
+
   /** Asks for the microphone once. Resolves true if it can listen. */
   async enable() {
     if (this.analyser) return true;
-    if (this.denied || !navigator.mediaDevices?.getUserMedia) return false;
+    if (this.denied || !this.possible) return false;
     try {
       this.stream = await navigator.mediaDevices.getUserMedia({
-        audio: { echoCancellation: true, noiseSuppression: false, autoGainControl: true },
+        // All voice processing off: echo cancelling makes Android switch to "phone call" sound,
+        // which plays the music quietly through the wrong speaker on many phones.
+        audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
       });
     } catch {
       this.denied = true;
@@ -51,6 +58,7 @@ export class Scorer {
     this.expected = 0; // checks where the melody had a note
     this.voiced = 0; // ... and a voice was heard
     this.hits = 0; // ... and it was in tune (partial credit near misses)
+    this.floor = 0; // how loud the room is while nobody should be singing (the music itself)
   }
 
   /** Starts scoring a song. `notes` from melodyNotes(); `clock()` gives { t, key, playing }. */
@@ -92,9 +100,21 @@ export class Scorer {
     return null;
   }
 
+  /** No melody for a good second on either side. */
+  _inBreak(t) {
+    return !this.notes.some((n) => n.s < t + 1.2 && n.e > t - 1.2);
+  }
+
   _check(t, key) {
     const note = this._noteAt(t);
-    if (!note) return;
+    if (!note) {
+      // The speaker is heard too: learn its level in the breaks, so only a voice above it counts.
+      // Not in the short gaps between notes, where the voice carries on.
+      if (!this._inBreak(t)) return;
+      const rms = this._listen();
+      this.floor = !this.floor || rms < this.floor ? rms * 0.5 + this.floor * 0.5 : this.floor * 0.97 + rms * 0.03;
+      return;
+    }
     this.expected++;
     const f = this._pitch();
     if (!f) return;
@@ -108,14 +128,18 @@ export class Scorer {
     else if (d <= 1.3) this.hits += 0.5;
   }
 
+  _listen() {
+    const buf = this._buf;
+    this.analyser.getFloatTimeDomainData(buf);
+    let sum = 0;
+    for (let i = 0; i < buf.length; i++) sum += buf[i] * buf[i];
+    return Math.sqrt(sum / buf.length);
+  }
+
   /** The sung pitch in Hz, or 0 when quiet or unclear. YIN on a 4x decimated signal. */
   _pitch() {
-    const a = this.analyser, buf = this._buf;
-    a.getFloatTimeDomainData(buf);
-    let rms = 0;
-    for (let i = 0; i < buf.length; i++) rms += buf[i] * buf[i];
-    rms = Math.sqrt(rms / buf.length);
-    if (rms < 0.012) return 0;
+    const buf = this._buf;
+    if (this._listen() < Math.max(0.008, this.floor * 1.25)) return 0;
     const D = 4, n = buf.length / D, x = this._x || (this._x = new Float32Array(n));
     for (let i = 0; i < n; i++) x[i] = (buf[i * D] + buf[i * D + 1] + buf[i * D + 2] + buf[i * D + 3]) / 4;
     const sr = this.ctx.sampleRate / D;

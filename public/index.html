@@ -7,9 +7,17 @@
 <title>Web Karaoke</title>
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="css/fonts.css">
+<link rel="stylesheet" href="css/controls.css">
 <link rel="stylesheet" href="css/app.css">
 </head>
 <body>
+<script>
+  // Very old browsers can't run the player: say what to do instead of showing a blank screen.
+  if (!window.CSS || !CSS.supports("width", "min(1px, 2px)") || !("DecompressionStream" in window)) {
+    document.body.innerHTML = '<div style="font:18px/1.5 sans-serif;color:#fff;padding:32px;max-width:560px;margin:0 auto"><h2>This browser is too old</h2><p>Open the Play Store, update <b>Android System WebView</b> and <b>Chrome</b>, then open Web Karaoke again.</p></div>';
+    window.stop && window.stop();
+  }
+</script>
 
 <!-- ============ STAGE ============ -->
 <main id="stage" aria-label="Karaoke screen">
@@ -24,11 +32,15 @@
   <div id="shade"></div>
 
   <div id="idle">
-    <div class="logo"><span class="mic">🎤</span> Web <b>Karaoke</b></div>
-    <p id="idleHint">Type a song number and press <kbd>Enter</kbd>, or press <kbd>S</kbd> to search.</p>
+    <div class="notes" aria-hidden="true"><i>♪</i><i>♫</i><i>♩</i><i>♬</i><i>♪</i><i>♫</i><i>♩</i><i>♬</i></div>
+    <div id="idleMain">
+      <div class="logo"><span class="mic">🎤</span> Web <b>Karaoke</b></div>
+      <button id="idlePick">🎵 Pick a song</button>
+      <p id="idleHint">or type a song number and press <kbd>Enter</kbd></p>
+    </div>
     <div id="idleRemote" hidden>
       <canvas id="idleQr" width="132" height="132"></canvas>
-      <div><b>Phone remote</b><br><span id="idleRemoteUrl"></span></div>
+      <div><b>Scan to use your phone as the remote</b><br><span id="idleRemoteUrl"></span></div>
     </div>
   </div>
 
@@ -42,6 +54,7 @@
   <div id="countdown" hidden></div>
 
   <div id="scoreCard" hidden>
+    <div class="sc-party" aria-hidden="true"></div>
     <div class="sc-label">SCORE</div>
     <div class="sc-num">0</div>
     <div class="sc-stars"></div>
@@ -102,7 +115,7 @@
   <div class="dock-group nav">
     <button data-panel="songs" title="Search songs (S)"><svg class="ic" aria-hidden="true"><use href="#i-search"/></svg><span>Songs</span></button>
     <button data-panel="queue" title="Reserved songs (Q)"><svg class="ic" aria-hidden="true"><use href="#i-queue"/></svg><span>Queue</span><em id="dockQueueCount"></em></button>
-    <button data-panel="media" title="Media player (M)"><svg class="ic" aria-hidden="true"><use href="#i-media"/></svg><span>Media</span></button>
+    <button data-panel="media" id="dockMedia" hidden title="Media player (M)"><svg class="ic" aria-hidden="true"><use href="#i-media"/></svg><span>Media</span></button>
     <button data-panel="remote" title="Phone remote (R)"><svg class="ic" aria-hidden="true"><use href="#i-phone"/></svg><span>Remote</span></button>
     <button data-panel="settings" title="Settings (O)"><svg class="ic" aria-hidden="true"><use href="#i-gear"/></svg><span>Settings</span></button>
   </div>
@@ -118,12 +131,12 @@
       <button data-act="keyReset" class="readout" title="Reset key"><b id="keyReadout">0</b><span>Key</span></button>
       <button data-act="keyUp" title="Key up (+)">+</button>
     </div>
-    <div class="step" role="group" aria-label="Tempo">
+    <div class="step tempo" role="group" aria-label="Tempo">
       <button data-act="tempoDown" title="Slower ([)">−</button>
       <button data-act="tempoReset" class="readout" title="Reset tempo"><b id="tempoReadout">100%</b><span>Tempo</span></button>
       <button data-act="tempoUp" title="Faster (])">+</button>
     </div>
-    <div class="step" role="group" aria-label="Volume">
+    <div class="step vol" role="group" aria-label="Volume">
       <button data-act="volDown" title="Volume down">−</button>
       <button data-act="volReset" class="readout" title="Volume"><b id="volReadout">80</b><span>Volume</span></button>
       <button data-act="volUp" title="Volume up">+</button>
@@ -142,12 +155,6 @@
   <header>
     <h2>Songs</h2>
     <input id="search" type="search" placeholder="Search number, title or artist…" autocomplete="off" spellcheck="false">
-    <select id="searchField" aria-label="Search in">
-      <option value="all">All</option>
-      <option value="title">Title</option>
-      <option value="artist">Artist</option>
-      <option value="number">Number</option>
-    </select>
     <span id="songCount" class="muted"></span>
     <button class="close" data-close title="Close (Esc)">✕</button>
   </header>
@@ -201,120 +208,68 @@
     <h2>Settings</h2>
     <button class="close" data-close title="Close (Esc)">✕</button>
   </header>
-  <div class="settings">
-    <fieldset>
-      <legend>Library</legend>
-      <div class="row"><span>Folder</span><b id="setFolderName">None</b></div>
-      <div class="row muted small" id="setFolderStats"></div>
-      <div class="row">
-        <button id="setPickFolder">Choose folder…</button>
-        <button id="setRescan">Rescan</button>
-      </div>
-      <label class="row"><span>File names</span>
+  <div class="tabs settabs" role="tablist">
+    <button role="tab" data-set-tab="lyrics" aria-selected="true">Lyrics</button>
+    <button role="tab" data-set-tab="bg" aria-selected="false">Background</button>
+    <button role="tab" data-set-tab="sound" aria-selected="false">Sound</button>
+    <button role="tab" data-set-tab="general" aria-selected="false">General</button>
+  </div>
+  <div class="settings" data-set-page="lyrics">
+    <div class="lyric-preview" id="lyricPreview"><div class="lyric-line" data-slot="0"></div><div class="lyric-line" data-slot="1"></div></div>
+    <div id="lyricControls"></div>
+  </div>
+
+  <div class="settings" data-set-page="bg" hidden>
+    <label class="row"><span>Type</span>
+      <select id="setBgMode">
+        <option value="scene">Animated</option>
+        <option value="video">My videos</option>
+        <option value="photo">My photos</option>
+        <option value="camera">Live camera</option>
+        <option value="none">Plain</option>
+      </select>
+    </label>
+    <div id="rowScene"><div class="scenes" id="sceneTiles"></div></div>
+    <label class="row" id="rowBgCat"><span>Video folder</span><select id="setBgCategory"></select></label>
+    <label class="row" id="rowCamera"><span>Camera</span><select id="setCamera"><option value="">Default</option></select></label>
+    <label class="row"><span>Darken</span><input id="setShade" type="range" min="0" max="0.8" step="0.05"></label>
+  </div>
+
+  <div class="settings" data-set-page="sound" hidden>
+    <label class="row"><span>Instruments (soundfont)</span><select id="setSoundfont"></select></label>
+    <div class="row muted small" id="setSoundfontStatus"></div>
+    <label class="row"><span>Sound quality <em class="muted small" id="qualityValue"></em></span>
+      <select id="setQuality">
+        <option value="auto">Auto</option>
+        <option value="best">Best</option>
+        <option value="balanced">Balanced</option>
+        <option value="light">Light</option>
+      </select>
+    </label>
+    <p class="muted small">Auto fits this device. If the sound is choppy, pick Light.</p>
+  </div>
+
+  <div class="settings" data-set-page="general" hidden>
+    <label class="row"><span>Score after each song<br><small class="muted">Listens with the microphone</small></span><input id="setScore" type="checkbox"></label>
+    <label class="row"><span>Countdown before singing</span><input id="setCountdown" type="checkbox"></label>
+    <label class="row"><span>Show the title first</span><input id="setTitleCard" type="checkbox"></label>
+    <div class="row"><span>Songs</span><b id="setFolderName">None</b></div>
+    <div class="row muted small" id="setFolderStats"></div>
+    <div class="row">
+      <button id="setRescan">↻ Look for new songs</button>
+      <button id="setPickFolder">Choose folder…</button>
+    </div>
+    <details>
+      <summary>More options</summary>
+      <label class="row"><span>Keep key and tempo for the next song</span><input id="setKeepKey" type="checkbox"></label>
+      <label class="row"><span>Song file names</span>
         <select id="setNameOrder">
-          <option value="title-artist">Number - Title - Artist</option>
-          <option value="artist-title">Number - Artist - Title</option>
+          <option value="title-artist">Title - Artist</option>
+          <option value="artist-title">Artist - Title</option>
         </select>
       </label>
-    </fieldset>
-
-    <fieldset>
-      <legend>Sound</legend>
-      <label class="row"><span>Soundfont (.sf2)</span><select id="setSoundfont"></select></label>
-      <div class="row muted small" id="setSoundfontStatus"></div>
-      <label class="row"><span>Load another .sf2</span><input id="setSoundfontFile" type="file" accept=".sf2,.sf3,.dls"></label>
-      <label class="row"><span>Sound quality <em class="muted small" id="qualityValue"></em></span>
-        <select id="setQuality">
-          <option value="auto">Auto (fits this device)</option>
-          <option value="best">Best</option>
-          <option value="balanced">Balanced</option>
-          <option value="light">Light: for slow phones, no crackling</option>
-        </select>
-      </label>
-    </fieldset>
-
-    <fieldset>
-      <legend>Background</legend>
-      <label class="row"><span>Type</span>
-        <select id="setBgMode">
-          <option value="scene">Animated stage (built in)</option>
-          <option value="video">Background video (bgv)</option>
-          <option value="photo">Photo slideshow (bgphoto)</option>
-          <option value="camera">Live camera</option>
-          <option value="none">Plain</option>
-        </select>
-      </label>
-      <label class="row" id="rowScene"><span>Scene</span><select id="setScene">
-        <option value="stage">Stage lights</option>
-        <option value="spotlight">Spotlight</option>
-        <option value="concert">Concert crowd</option>
-        <option value="disco">Disco ball</option>
-        <option value="dancefloor">Dance floor</option>
-        <option value="retro">Retro neon</option>
-        <option value="bokeh">Soft lights</option>
-        <option value="waves">Sound waves</option>
-        <option value="aurora">Aurora</option>
-        <option value="confetti">Party confetti</option>
-        <option value="equalizer">Equalizer</option>
-        <option value="rings">Beat rings</option>
-        <option value="lasers">Laser show</option>
-        <option value="warp">Warp tunnel</option>
-        <option value="mix">Mix: a different one each song</option>
-      </select></label>
-      <label class="row" id="rowBgCat"><span>Video category</span><select id="setBgCategory"></select></label>
-      <label class="row" id="rowPhotoSec"><span>Photo every</span><select id="setPhotoSec">
-        <option value="5">5 s</option><option value="8">8 s</option><option value="12">12 s</option><option value="20">20 s</option>
-      </select></label>
-      <label class="row" id="rowCamera"><span>Camera</span><select id="setCamera"><option value="">Default</option></select></label>
-      <label class="row"><span>Darken background</span><input id="setShade" type="range" min="0" max="0.8" step="0.05"></label>
-    </fieldset>
-
-    <fieldset>
-      <legend>Lyrics</legend>
-      <label class="row"><span>Size</span><input id="setFontSize" type="range" min="3" max="10" step="0.25"></label>
-      <label class="row"><span>Font</span>
-        <select id="setFont">
-          <option value="party">Party (Baloo 2)</option>
-          <option value="bubbly">Bubbly (Fredoka)</option>
-          <option value="poster">Poster (Lilita One)</option>
-          <option value="friendly">Friendly (Nunito)</option>
-          <option value="clean">Clean (Poppins)</option>
-          <option value="sans">System sans</option>
-          <option value="serif">Serif</option>
-          <option value="condensed">Condensed</option>
-        </select>
-      </label>
-      <label class="row"><span>Position</span>
-        <select id="setPosition">
-          <option value="bottom">Bottom</option>
-          <option value="center">Middle</option>
-          <option value="top">Top</option>
-        </select>
-      </label>
-      <label class="row"><span>Not yet sung</span><input id="setColorBase" type="color"></label>
-      <label class="row"><span>Sung</span><input id="setColorSung" type="color"></label>
-      <label class="row"><span>Line layout</span>
-        <select id="setLineAlign">
-          <option value="stagger">Staggered (left, then right)</option>
-          <option value="center">Centered</option>
-          <option value="left">Left</option>
-        </select>
-      </label>
-      <label class="row"><span>Side margin <em class="muted small" id="sideValue"></em></span><input id="setSide" type="range" min="0" max="30" step="1"></label>
-      <label class="row"><span>Line spacing <em class="muted small" id="lineGapValue"></em></span><input id="setLineGap" type="range" min="0" max="2" step="0.05"></label>
-      <label class="row"><span>Outline</span><input id="setOutline" type="range" min="0" max="6" step="0.5"></label>
-      <label class="row"><span>Bold</span><input id="setBold" type="checkbox"></label>
-      <label class="row"><span>UPPERCASE</span><input id="setUpper" type="checkbox"></label>
-      <div class="lyric-preview" id="lyricPreview"><div class="lyric-line" data-slot="0"></div><div class="lyric-line" data-slot="1"></div></div>
-    </fieldset>
-
-    <fieldset>
-      <legend>Playback</legend>
-      <label class="row"><span>Show title before song</span><input id="setTitleCard" type="checkbox"></label>
-      <label class="row"><span>Score each song (listens with the microphone)</span><input id="setScore" type="checkbox"></label>
-      <label class="row"><span>Countdown before lyrics</span><input id="setCountdown" type="checkbox"></label>
-      <label class="row"><span>Reset key and tempo each song</span><input id="setResetKey" type="checkbox"></label>
-    </fieldset>
+      <label class="row" id="rowSfFile"><span>Open an .sf2 file</span><input id="setSoundfontFile" type="file" accept=".sf2,.sf3,.dls"></label>
+    </details>
   </div>
 </section>
 

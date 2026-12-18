@@ -2,6 +2,8 @@ import { qrcode } from "../vendor/libs.js";
 import { Engine, autoQuality, cpuBench, MELODY_LEVELS } from "./engine.js";
 import { Scorer, melodyNotes } from "./score.js";
 import { Background, LyricsView } from "./stage.js";
+import { SCENES } from "./scenes.js";
+import { lyricPanel, cleanLyricValue, FONTS, LYRIC_DEFAULTS, LYRIC_RULES, LYRIC_STYLES } from "./lyric-panel.js";
 import { lyricsFromMidi, lyricsFromLrc } from "./lyrics.js";
 import {
   supportsFolderAccess, rememberedFolder, requestPermission, pickFolder,
@@ -22,38 +24,17 @@ const DEFAULTS = {
   bgMode: "scene",
   scene: "stage", // built-in animated background, or "mix"
   bgCategory: "",
-  photoSec: 8,
   cameraId: "",
   shade: 0.3,
-  fontSize: 6,
+  ...LYRIC_DEFAULTS, // the lyrics design
   melodyGuide: "off", // the sung melody as a guide: off | soft | normal | loud
-  font: "party",
-  position: "bottom",
-  colorBase: "#ffffff",
-  colorSung: "#3ec7ff",
-  outline: 0,
   quality: "auto", // sound quality: auto | best | balanced | light
-  lineGap: 0.35, // space between the two lyric lines, in line heights
-  lineAlign: "stagger", // stagger | center | left
-  sideMargin: 10, // % of screen width kept free on each side
-  bold: true,
-  upper: false,
   titleCard: true,
   score: true, // score each song by listening through the microphone
   countdown: true,
   resetKey: true,
   dockHidden: false, // control bar hidden with its Hide button
   volume: 0.8,
-};
-const FONTS = {
-  party: '"Baloo 2", "Segoe UI", Roboto, sans-serif',
-  bubbly: '"Fredoka", "Segoe UI", Roboto, sans-serif',
-  poster: '"Lilita One", "Segoe UI", Roboto, sans-serif',
-  friendly: '"Nunito", "Segoe UI", Roboto, sans-serif',
-  clean: '"Poppins", "Segoe UI", Roboto, sans-serif',
-  sans: 'system-ui, "Segoe UI", Roboto, Arial, sans-serif',
-  serif: 'Georgia, "Times New Roman", serif',
-  condensed: '"Arial Narrow", "Roboto Condensed", "Segoe UI", sans-serif',
 };
 const settings = { ...DEFAULTS, ...JSON.parse(localStorage.getItem("wk-settings") || "{}") };
 if (typeof settings.melodyGuide === "boolean") settings.melodyGuide = settings.melodyGuide ? "normal" : "off"; // 1.12 stored on/off
@@ -65,6 +46,17 @@ if (!settings.v3) {
 if (!settings.v2) {
   settings.v2 = true;
   if (["sans", "rounded", "mono"].includes(settings.font)) settings.font = settings.font === "rounded" ? "bubbly" : "party";
+}
+if (!settings.v4) {
+  // 1.13: text effects replace the plain outline number; fonts that phones don't have are gone
+  settings.v4 = true;
+  const old = JSON.parse(localStorage.getItem("wk-settings") || "{}").outline;
+  settings.textFx = old > 0 ? "outline" : "shadow";
+  settings.outline = old > 0 ? Math.max(1, old) : LYRIC_DEFAULTS.outline;
+  if (settings.font === "sans") settings.font = "clean";
+  if (settings.font === "condensed") settings.font = "poster";
+  delete settings.bold;
+  delete settings.photoSec;
 }
 const saveSettings = () => localStorage.setItem("wk-settings", JSON.stringify(settings));
 saveSettings(); // keep one-time setting changes above
@@ -108,34 +100,39 @@ function applySettings() {
   const r = document.documentElement.style;
   // height-based, but never so big that a portrait screen fits only a word per row
   r.setProperty("--ly-size", `min(${settings.fontSize}vh, ${settings.fontSize * 1.1}vw)`);
-  r.setProperty("--ly-font", FONTS[settings.font] || FONTS.party);
+  r.setProperty("--ly-size-n", settings.fontSize);
+  r.setProperty("--ly-font", (FONTS[settings.font] || FONTS.party).css);
   r.setProperty("--ly-base", settings.colorBase);
   r.setProperty("--ly-sung", settings.colorSung);
   r.setProperty("--ly-outline", `${settings.outline}px`);
   r.setProperty("--ly-gap", settings.lineGap);
+  r.setProperty("--ly-letter", `${settings.letterGap}em`);
   engine.setQuality(settings.quality);
   const qName = settings.quality === "auto" ? autoQuality() : settings.quality;
   $("#qualityValue").textContent = settings.quality === "auto" ? `now: ${qName}` : "";
   bg.scenes.light = qName === "light"; // lighter background animation too
+  document.body.classList.toggle("lite", qName === "light"); // and no blur or decoration: they cost a slow phone the most
   r.setProperty("--ly-side", settings.sideMargin);
-  $("#lyricPreview").className = `lyric-preview align-${settings.lineAlign}`;
-  r.setProperty("--ly-weight", settings.bold ? 800 : 500);
+  const look = `align-${settings.lineAlign} fx-${settings.textFx} box-${settings.lyricBox}`;
+  $("#lyricPreview").className = `lyric-preview ${look}`;
   r.setProperty("--shade", settings.shade);
   const lyr = $("#lyrics");
-  lyr.className = `pos-${settings.position} align-${settings.lineAlign}`;
+  lyr.className = `pos-${settings.position} ${look}`;
   document.body.classList.toggle("ly-top", settings.position === "top");
   lyricsView.setUppercase(settings.upper);
   $$(".lyric-preview .lyric-line").forEach((l) => l.classList.toggle("upper", settings.upper));
   lyricsView.countdownEnabled = settings.countdown;
   $("#rowBgCat").hidden = settings.bgMode !== "video";
   $("#rowScene").hidden = settings.bgMode !== "scene";
-  $("#rowPhotoSec").hidden = settings.bgMode !== "photo";
   $("#rowCamera").hidden = settings.bgMode !== "camera";
+  syncLyricPanel?.(settings);
+  $$("#sceneTiles button").forEach((b) => b.classList.toggle("on", b.dataset.scene === settings.scene));
   applyBackground();
 }
+let syncLyricPanel = null;
 
 function applyBackground() {
-  if (!lib) return bg.configure({ mode: settings.bgMode, scene: settings.scene, cameraId: settings.cameraId, photoSec: settings.photoSec });
+  if (!lib) return bg.configure({ mode: settings.bgMode, scene: settings.scene, cameraId: settings.cameraId });
   let videos = [];
   if (settings.bgCategory && lib.bgv.has(settings.bgCategory)) videos = lib.bgv.get(settings.bgCategory);
   else videos = [...lib.bgv.values()].flat();
@@ -147,53 +144,64 @@ function applyBackground() {
     mode: settings.bgMode,
     videos: bg._videoList,
     photos: lib.photos,
-    photoSec: Number(settings.photoSec),
     cameraId: settings.cameraId,
     scene: settings.scene,
   });
 }
 
-// Lyric settings the phone remote may change, with their allowed values.
-const LYRIC_KEYS = {
-  fontSize: { min: 3, max: 10 },
-  font: { list: () => Object.keys(FONTS) },
-  position: { list: () => ["bottom", "center", "top"] },
-  colorBase: { color: true },
-  colorSung: { color: true },
-  lineAlign: { list: () => ["stagger", "center", "left"] },
-  sideMargin: { min: 0, max: 30 },
-  lineGap: { min: 0, max: 2 },
-  outline: { min: 0, max: 6 },
-  bold: { bool: true },
-  upper: { bool: true },
-  quality: { list: () => ["auto", "best", "balanced", "light"] },
-};
-const settingInputs = {}; // settings key -> { el, type, after }
 function lyricSettings() {
   const o = {};
-  for (const k of Object.keys(LYRIC_KEYS)) o[k] = settings[k];
+  for (const k of Object.keys(LYRIC_RULES)) o[k] = settings[k];
   return o;
 }
+/** One change to the lyrics design, from Settings or the phone remote. */
+let refitLater;
 function setLyricSetting(key, value) {
-  const rule = LYRIC_KEYS[key];
-  if (!rule) return;
-  let v = value;
-  if (rule.bool) v = !!v;
-  else if (rule.color) { if (!/^#[0-9a-f]{6}$/i.test(String(v))) return; }
-  else if (rule.list) { if (!rule.list().includes(v)) return; }
-  else { v = Number(v); if (!Number.isFinite(v)) return; v = Math.min(rule.max, Math.max(rule.min, v)); }
-  settings[key] = v;
+  if (key === "style") {
+    const { name, ...look } = LYRIC_STYLES[value] || {};
+    if (!name) return;
+    Object.assign(settings, look);
+  } else if (key === "reset") Object.assign(settings, LYRIC_DEFAULTS);
+  else {
+    const v = cleanLyricValue(key, value);
+    if (v === undefined) return;
+    settings[key] = v;
+  }
   saveSettings();
   applySettings();
-  const inp = settingInputs[key];
-  if (inp) { inp.el[inp.type === "checked" ? "checked" : "value"] = v; inp.after?.(v); }
+  clearTimeout(refitLater);
+  refitLater = setTimeout(() => lyricsView.refit(), 120); // the lines may break elsewhere now
   publishState();
+}
+
+/** Small pictures of the animated backgrounds, to pick from. */
+function buildSceneTiles() {
+  const box = $("#sceneTiles");
+  if (box.childElementCount) return;
+  box.innerHTML = Object.entries(SCENES).map(([id, s]) => `<button type="button" data-scene="${id}"><canvas width="120" height="68"></canvas><span>${esc(s.name)}</span></button>`).join("") +
+    '<button type="button" data-scene="mix"><div class="mixpic">🎲</div><span>Mix</span></button>';
+  const beat = { level: 0.5, bass: 0.5, kick: 0.5, beats: 3, bands: new Float32Array(32).map((_, i) => 0.75 - i * 0.015 + 0.15 * Math.sin(i * 1.7)) };
+  $$("button[data-scene]", box).forEach((b) => {
+    const c = $("canvas", b), s = SCENES[b.dataset.scene];
+    if (c) {
+      const ctx = c.getContext("2d");
+      try {
+        const st = s.init();
+        for (let t = 8; t < 9; t += 0.1) { ctx.save(); s.draw(ctx, 120, 68, t, st, beat); ctx.restore(); }
+      } catch { /* just no picture */ }
+    }
+    b.classList.toggle("on", b.dataset.scene === settings.scene);
+    b.addEventListener("click", () => {
+      settings.scene = b.dataset.scene;
+      saveSettings();
+      applySettings();
+    });
+  });
 }
 
 function bindSettings() {
   const bind = (id, key, { type = "value", num = false, after } = {}) => {
     const el = $(id);
-    settingInputs[key] = { el, type, after };
     el[type === "checked" ? "checked" : "value"] = settings[key];
     el.addEventListener(type === "checked" ? "change" : "input", () => {
       let v = type === "checked" ? el.checked : el.value;
@@ -202,34 +210,28 @@ function bindSettings() {
       saveSettings();
       applySettings();
       after?.(v);
-      if (key in LYRIC_KEYS) publishState();
     });
   };
   bind("#setNameOrder", "nameOrder", { after: () => lib && buildLibrary() });
-  bind("#setScene", "scene");
   bind("#setBgMode", "bgMode", { after: (v) => v === "camera" && listCameras() });
   bind("#setBgCategory", "bgCategory");
-  bind("#setPhotoSec", "photoSec", { num: true, after: () => { bg.mode = ""; applyBackground(); } });
   bind("#setCamera", "cameraId");
   bind("#setShade", "shade", { num: true });
-  bind("#setFontSize", "fontSize", { num: true });
-  bind("#setFont", "font");
-  bind("#setPosition", "position");
-  bind("#setColorBase", "colorBase");
-  bind("#setColorSung", "colorSung");
-  bind("#setOutline", "outline", { num: true });
   bind("#setQuality", "quality");
-  bind("#setLineGap", "lineGap", { num: true, after: (v) => ($("#lineGapValue").textContent = gapLabel(v)) });
-  $("#lineGapValue").textContent = gapLabel(settings.lineGap);
-  bind("#setLineAlign", "lineAlign", { after: () => lyricsView.refit() });
-  bind("#setSide", "sideMargin", { num: true, after: (v) => { $("#sideValue").textContent = `${v}%`; lyricsView.refit(); } });
-  $("#sideValue").textContent = `${settings.sideMargin}%`;
-  bind("#setBold", "bold", { type: "checked" });
-  bind("#setUpper", "upper", { type: "checked" });
+  syncLyricPanel = lyricPanel($("#lyricControls"), setLyricSetting);
+  $$("[data-set-tab]").forEach((b) => b.addEventListener("click", () => {
+    $$("[data-set-tab]").forEach((x) => x.setAttribute("aria-selected", String(x === b)));
+    $$("[data-set-page]").forEach((p) => (p.hidden = p.dataset.setPage !== b.dataset.setTab));
+    if (b.dataset.setTab === "bg") buildSceneTiles();
+  }));
+  // A file can't be opened inside the Android app, and its folder is chosen on the app's first page.
+  $("#rowSfFile").hidden = $("#setPickFolder").hidden = !!window.Android;
   bind("#setTitleCard", "titleCard", { type: "checked" });
-  bind("#setScore", "score", { type: "checked", after: (on) => { if (!on) scorer?.stop(); } });
+  bind("#setScore", "score", { type: "checked", after: (on) => { if (!on) scorer?.disable(); else if (scorer) scorer.denied = false; publishState(); } });
   bind("#setCountdown", "countdown", { type: "checked" });
-  bind("#setResetKey", "resetKey", { type: "checked" });
+  const keep = $("#setKeepKey");
+  keep.checked = !settings.resetKey;
+  keep.addEventListener("change", () => { settings.resetKey = !keep.checked; saveSettings(); });
 
   $("#setSoundfont").addEventListener("change", async (e) => {
     const entry = lib?.soundfonts.find((s) => s.path === e.target.value);
@@ -252,10 +254,6 @@ function bindSettings() {
     .map((w, i) => `<span class="syl" style="--p:${i < 2 ? 100 : i === 2 ? 55 : 0}%">${w}<s>${w}</s></span>`)
     .join("");
   second.innerHTML = ["Next ", "line ", "here"].map((w) => `<span class="syl">${w}<s>${w}</s></span>`).join("");
-}
-
-function gapLabel(v) {
-  return v <= 0.1 ? "Tight" : v <= 0.5 ? "Normal" : v <= 1 ? "Wide" : "Extra wide";
 }
 
 async function listCameras() {
@@ -622,36 +620,28 @@ let results = [];
 let sel = 0;
 const listEl = $("#songList");
 let ROW_H = 56;
-// Rows get a second line for their buttons when the list is narrow (matches the CSS @container rule).
+// Rows get a second line for their buttons when the list is narrow.
 const rowHeight = () => (listEl.clientWidth && listEl.clientWidth <= 400 ? 92 : 56);
 new ResizeObserver(() => {
   const h = rowHeight();
+  listEl.classList.toggle("narrow", h > 56);
   if (h !== ROW_H) { ROW_H = h; if (typeof runSearch === "function") runSearch(); }
 }).observe(listEl);
 const spacer = $(".vlist-spacer", listEl);
 
 function runSearch() {
   const q = norm($("#search").value.trim());
-  const field = $("#searchField").value;
   if (!q) results = catalogue;
-  else if (/^\d+$/.test(q) && (field === "all" || field === "number")) {
+  else if (/^\d+$/.test(q)) {
     const exact = byNumber.get(Number(q));
     results = catalogue.filter((s) => String(s.number).startsWith(q) || pad(s.number).startsWith(q));
-    if (field === "all") {
-      const hit = new Set(results);
-      const byText = catalogue.filter((s) => !hit.has(s) && s.search.includes(q));
-      results = results.concat(byText);
-    }
+    const hit = new Set(results);
+    results = results.concat(catalogue.filter((s) => !hit.has(s) && s.search.includes(q)));
     if (exact) results = [exact, ...results.filter((s) => s !== exact)];
   } else {
     const tokens = q.split(/\s+/);
-    const hay = (s) =>
-      field === "title" ? norm(s.title) : field === "artist" ? norm(s.artist) : field === "number" ? String(s.number) : s.search;
-    results = catalogue.filter((s) => {
-      const h = hay(s);
-      return tokens.every((t) => h.includes(t));
-    });
-    const starts = (s) => (norm(field === "artist" ? s.artist : s.title).startsWith(q) ? 0 : 1);
+    results = catalogue.filter((s) => tokens.every((t) => s.search.includes(t)));
+    const starts = (s) => (norm(s.title).startsWith(q) ? 0 : 1);
     results = results.map((s, i) => [starts(s), i, s]).sort((a, b) => a[0] - b[0] || a[1] - b[1]).map((x) => x[2]);
   }
   sel = 0;
@@ -703,7 +693,6 @@ function bindSongList() {
     clearTimeout(t);
     t = setTimeout(runSearch, 90);
   });
-  $("#searchField").addEventListener("change", runSearch);
   $("#search").addEventListener("keydown", (e) => {
     if (e.key === "ArrowDown") {
       e.preventDefault();
@@ -788,9 +777,8 @@ function renderQueue() {
     .map(
       (s, i) =>
         `<li data-i="${i}"><span class="pos">${i + 1}</span><span class="num">${s.number != null ? pad(s.number) : "—"}</span>` +
-        `<div class="meta"><div class="t">${esc(s.title)}</div><div class="a">${esc(s.artist)}</div></div>` +
-        `<div class="row-btns"><button data-q="play" title="Play now">▶</button><button data-q="top" title="Move to top">⇧</button>` +
-        `<button data-q="up" title="Move up">↑</button><button data-q="down" title="Move down">↓</button><button data-q="del" title="Remove">✕</button></div></li>`,
+        `<div class="meta"><div class="t">${esc(s.title)}</div><div class="a">${s.singer ? `<span class="singer">🎤 ${esc(s.singer)}</span> ` : ""}${esc(s.artist)}</div></div>` +
+        `<div class="row-btns"><button data-q="play" title="Play now">▶</button><button data-q="top" title="Sing this next">⇧ Next</button><button data-q="del" title="Remove">✕</button></div></li>`,
     )
     .join("");
   $("#queueEmpty").hidden = queue.length > 0;
@@ -804,8 +792,6 @@ function queueAction(act, i) {
   if (i < 0 || i >= queue.length) return;
   const [s] = queue.splice(i, 1);
   if (act === "top") queue.unshift(s);
-  else if (act === "up") queue.splice(Math.max(0, i - 1), 0, s);
-  else if (act === "down") queue.splice(Math.min(queue.length, i + 1), 0, s);
   else if (act === "play") {
     queue.unshift(s);
     renderQueue();
@@ -960,8 +946,14 @@ async function startScore(token) {
   if (!settings.score || !engine.song || !engine.melodyChannels.length) return;
   scorer ??= new Scorer(engine.ctx);
   const wasDenied = scorer.denied;
+  if (!scorer.possible) return; // e.g. a TV browser over Wi-Fi: browsers only allow a mic on the device itself
   if (!(await scorer.enable())) {
-    if (!wasDenied) toast("No microphone access, so no score. Turn Score off in Settings to stop asking.");
+    if (!wasDenied) {
+      settings.score = $("#setScore").checked = false; // don't ask again at every start
+      saveSettings();
+      toast("Score is off: no microphone. You can turn it on in Settings.");
+      publishState();
+    }
     return;
   }
   if (token !== playToken) return;
@@ -984,6 +976,8 @@ function showScore() {
   const num = $(".sc-num", card);
   card.hidden = false;
   card.classList.toggle("low", !r.heard);
+  $(".sc-party", card).innerHTML = r.heard && r.score >= 65 && !bg.scenes.light
+    ? Array.from({ length: 36 }, (_, i) => `<i style="left:${Math.random() * 100}%;background:hsl(${i * 47},90%,62%);animation-delay:${(Math.random() * 1.6).toFixed(2)}s;animation-duration:${(2.4 + Math.random() * 2).toFixed(2)}s"></i>`).join("") : "";
   const target = r.heard ? r.score : 0, t0 = performance.now();
   const step = (now) => {
     const k = Math.min(1, (now - t0) / 1600);
@@ -992,7 +986,7 @@ function showScore() {
   };
   requestAnimationFrame(step);
   setTimeout(() => (card.hidden = true), 6200);
-  lastScore = { score: r.heard ? r.score : null, title: song?.title || "", singer: song?.singer || "" };
+  lastScore = { score: r.heard ? r.score : null, title: song?.title || "", singer: song?.singer || "", at: Date.now() };
   publishState();
   return true;
 }
@@ -1022,6 +1016,7 @@ function showTitleCard(song, lyr) {
 
 function updateIdle() {
   $("#idle").hidden = !!now;
+  document.body.classList.toggle("singing", !!now);
 }
 
 // Intro / interlude notice (and the remote's Skip button follows it)
@@ -1050,6 +1045,7 @@ function skipInterlude() {
   toast(`Skipped the ${interlude.label.toLowerCase()}`);
 }
 
+let lastKick = 0;
 // Frame loop: lyrics, progress, title card.
 function frame() {
   if (now && engine.mode) {
@@ -1058,6 +1054,8 @@ function frame() {
     const d = engine.duration;
     $("#progress div").style.width = d ? `${Math.min(100, (t / d) * 100)}%` : "0";
     showInterlude(lyricsView.interludeAt(t));
+    const kick = bg.scenes.light || bg.scenes.beat.kick < 0.03 ? 0 : Math.round(bg.scenes.beat.kick * 20) / 20;
+    if (kick !== lastKick) $("#pauseBtn").style.setProperty("--kick", (lastKick = kick));
     const card = $("#titleCard");
     if (!card.hidden) {
       const firstShow = lyricsView.lines[0]?.showFrom ?? Infinity;
@@ -1229,7 +1227,7 @@ function openPanel(name) {
     refreshRemoteInfo();
     p.querySelector(".close").focus();
   } else if (name === "settings") {
-    listCameras();
+    if (settings.bgMode === "camera") listCameras();
     p.querySelector("button, select, input")?.focus();
   } else {
     (p.querySelector(".rows button") || p.querySelector("button"))?.focus();
@@ -1256,6 +1254,8 @@ function focusables(root) {
 function spatialMove(dir) {
   const root = openName ? $(`#panel-${openName}`) : settings.dockHidden ? $("#dockHandleWrap") : $("#dock");
   const items = focusables(root);
+  if (!openName && !now) items.push($("#idlePick"));
+  if (!openName && interlude) items.push($("#skipInterlude"));
   const cur = document.activeElement;
   if (!items.includes(cur)) {
     items[0]?.focus();
@@ -1402,6 +1402,10 @@ function bindDock() {
 // ================================================================ media player panel
 let mediaTab = "videos";
 function renderMedia() {
+  const any = !!lib && lib.videos.length + lib.mp3s.length > 0;
+  $("#dockMedia").hidden = !any; // nothing to play: no button
+  if (any && !lib[mediaTab].length) mediaTab = mediaTab === "videos" ? "mp3s" : "videos";
+  $$("[data-media-tab]").forEach((x) => x.setAttribute("aria-selected", String(x.dataset.mediaTab === mediaTab)));
   const list = lib ? lib[mediaTab] : [];
   $("#mediaList").innerHTML = list
     .map((e, i) => `<li><span class="pos">${i + 1}</span><div class="meta"><div class="t">${esc(e.name.replace(/\.[^.]+$/, ""))}</div>` +
@@ -1415,8 +1419,8 @@ function renderMedia() {
 function bindMedia() {
   $$("[data-media-tab]").forEach((b) =>
     b.addEventListener("click", () => {
-      mediaTab = b.dataset.mediaTab;
-      $$("[data-media-tab]").forEach((x) => x.setAttribute("aria-selected", x === b));
+      if (lib?.[b.dataset.mediaTab].length) mediaTab = b.dataset.mediaTab;
+      else toast(b.dataset.mediaTab === "videos" ? "No videos in the videos/ folder." : "No music in the mp3s/ folder.");
       renderMedia();
     }),
   );
@@ -1507,9 +1511,10 @@ function handleCommand(c) {
       break;
     case "score":
       settings.score = !!c.value;
+      if (scorer) scorer.denied = false; // asked for again
       saveSettings();
       if ($("#setScore")) $("#setScore").checked = settings.score;
-      if (!settings.score) scorer?.stop();
+      if (!settings.score) scorer?.disable();
       toast(`Score ${settings.score ? "on" : "off"}`);
       publishState();
       break;
@@ -1604,6 +1609,9 @@ function boot() {
   connectRemote();
   setDockHidden(settings.dockHidden, { save: false, focus: false });
   $("#dockHandle").addEventListener("click", () => setDockHidden(false));
+  $("#idlePick").addEventListener("click", () => openPanel("songs"));
+  // Number typing needs keys: no point in mentioning it on a touch screen.
+  $("#idleHint").hidden = matchMedia("(pointer: coarse)").matches;
   requestAnimationFrame(frame);
   engine.init().catch((e) => toast(`Audio engine failed: ${e.message}`, true));
   initFolder().catch((e) => {

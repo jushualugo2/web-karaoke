@@ -1,0 +1,37 @@
+/* Controls shared by the screen's Settings and the phone remote (segments, swatches, lyrics design). */
+.seg { display: flex; gap: 4px; background: rgba(255,255,255,.05); border: 1px solid var(--line); border-radius: 14px; padding: 4px; }
+.seg button { flex: 1 1 0; min-width: 0; border: 0; background: transparent; border-radius: 10px; padding: 9px 4px; font-size: 14px; color: var(--muted); justify-content: center; text-align: center; transition: background .18s, color .18s; }
+.seg button.on { background: linear-gradient(135deg, var(--accent), #b44dff); color: #fff; font-weight: 700; box-shadow: 0 3px 12px rgba(255,79,154,.35); }
+
+.lyp .lrow { display: block; margin: 0 0 16px; }
+.lyp .lrow > span { display: flex; justify-content: space-between; font-size: 14px; color: var(--muted); margin-bottom: 7px; }
+.lyp em { font-style: normal; color: var(--text); font-variant-numeric: tabular-nums; }
+.lyp button { cursor: pointer; }
+
+.lyp .looks { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.lyp .looks button { display: block; text-align: center; background: linear-gradient(150deg, #1b2a55, #3a1740); border: 2px solid transparent; border-radius: 14px; padding: 10px 2px 8px; font-size: 15px; line-height: 1.15; white-space: nowrap; overflow: hidden; transition: transform .15s, border-color .15s; }
+.lyp .looks button.on { border-color: #ffd34d; }
+.lyp .looks button:active { transform: scale(.95); }
+.lyp .looks b { text-shadow: 0 1px 3px rgba(0,0,0,.7); font-weight: 800; }
+.lyp .looks small { display: block; font: 600 12px/1.3 system-ui, Roboto, sans-serif; color: #cfd6ee; margin-top: 4px; }
+
+.lyp .chips { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.lyp .chips button { display: block; text-align: center; background: rgba(255,255,255,.05); border: 2px solid var(--line); border-radius: 12px; padding: 8px 4px; font-size: 16px; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lyp .chips button.on { border-color: var(--accent); background: rgba(255,79,154,.18); }
+
+.lyp .swatches { display: flex; flex-wrap: wrap; }
+.lyp .swatches > * { width: 38px; height: 38px; min-width: 0; padding: 0; margin: 0 10px 6px 0; border-radius: 50%; border: 3px solid rgba(255,255,255,.18); background: var(--c); position: relative; overflow: hidden; display: block; flex: none; transition: transform .15s; }
+.lyp .swatches > *:active { transform: scale(.88); }
+.lyp .swatches > .on { border-color: #fff; box-shadow: 0 0 0 3px var(--accent); }
+.lyp .custom { background: conic-gradient(red, #ff0, lime, cyan, blue, magenta, red); cursor: pointer; }
+.lyp .custom input { position: absolute; top: -6px; left: -6px; width: 60px; height: 60px; opacity: 0; cursor: pointer; }
+
+.lyp .slide { display: flex; align-items: center; gap: 10px; }
+.lyp .slide input { flex: 1; min-width: 0; width: auto; height: 30px; margin: 0; accent-color: var(--accent); }
+.lyp .slide button { width: 40px; height: 40px; min-width: 0; padding: 0; flex: none; border-radius: 50%; font-size: 20px; line-height: 1; justify-content: center; background: rgba(255,255,255,.07); border: 1px solid var(--line); }
+
+details > summary { cursor: pointer; list-style: none; color: var(--accent-2); font-weight: 600; padding: 10px 0; }
+details > summary::-webkit-details-marker { display: none; }
+details > summary::before { content: "▸ "; }
+details[open] > summary::before { content: "▾ "; }
+.lyp .lyreset { display: block; width: 100%; text-align: center; margin-top: 8px; padding: 11px; border-radius: 12px; background: transparent; border: 1px dashed rgba(255,255,255,.22); color: var(--muted); }

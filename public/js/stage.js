@@ -37,11 +37,10 @@ export class Background {
     return this._urls.get(entry.path);
   }
 
-  configure({ mode, videos = [], photos = [], photoSec, cameraId, scene = "stage" }) {
+  configure({ mode, videos = [], photos = [], cameraId, scene = "stage" }) {
     const changed = mode !== this.mode || videos !== this.videos || photos !== this.photos ||
       cameraId !== this.cameraId || scene !== this.scene;
     this.scene = scene;
-    this.photoSec = photoSec;
     if (!changed) return;
     this.mode = mode;
     this.videos = videos || [];
@@ -249,7 +248,8 @@ export class LyricsView {
     });
     el.style.fontSize = "";
     el.classList.remove("wrap");
-    el.replaceChildren(fit);
+    el.textContent = "";
+    el.appendChild(fit);
     // Lines too wide for the screen keep their size and continue on a second row, so the text
     // never jumps between sizes. Only a line needing more than two rows (or one huge word) shrinks.
     const cs = getComputedStyle(el);
