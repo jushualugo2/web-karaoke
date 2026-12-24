@@ -1,5 +1,6 @@
 // Phone remote: talks to the main screen through the local server.
-import { lyricPanel } from "./lyric-panel.js";
+import { lyricPanel, FONTS } from "./lyric-panel.js";
+import { LiveView } from "./live.js";
 import { YouTubeResults, linkedVideo, selectOldLink } from "./youtube.js";
 
 const $ = (s) => document.querySelector(s);
@@ -54,6 +55,8 @@ function connect() {
   es.addEventListener("open", () => $("#conn").classList.add("on"));
   es.addEventListener("error", () => $("#conn").classList.remove("on"));
   es.addEventListener("library", (e) => loadLibrary(JSON.parse(e.data).version).catch(() => {}));
+  es.addEventListener("live", () => live.load());
+  es.addEventListener("time", (e) => live.time(JSON.parse(e.data)));
   es.addEventListener("state", (e) => {
     const { history, videos } = state;
     state = JSON.parse(e.data) || {};
@@ -77,6 +80,10 @@ function toast(msg, ms = 2200) {
 function renderState() {
   const n = state.now;
   $("#now").innerHTML = n ? `<b>${numLabel(n)}</b> ${esc(n.title)}${n.artist ? ` <span>· ${esc(n.artist)}</span>` : ""}` : "Nothing playing";
+  $("#nowWrap").disabled = !n;
+  $("#livePill").hidden = !n || live.open;
+  live.setNext((state.queue || [])[0]);
+  if (state.lyrics) live.look({ base: state.lyrics.colorBase, sung: state.lyrics.colorSung, font: (FONTS[state.lyrics.font] || FONTS.party).css, upper: state.lyrics.upper });
   $("#btnPause").textContent = n && !state.paused ? "⏸" : "▶";
   $("#top").classList.toggle("playing", !!n && !state.paused);
   $("#btnScore span").textContent = state.score ? "On" : "Off";
@@ -84,7 +91,7 @@ function renderState() {
   showScore(state.lastScore);
   $("#btnInterlude").hidden = !state.interlude;
   if (state.interlude) $("#btnInterlude span").textContent = state.interlude.toLowerCase();
-  $("#outKey").textContent = `${state.key > 0 ? "+" : ""}${state.key ?? 0}`;
+  $("#outKey").textContent = $("#lvKey").textContent = `${state.key > 0 ? "+" : ""}${state.key ?? 0}`;
   const mel = state.melody === true ? "normal" : state.melody || "off";
   $("#melodySeg").querySelectorAll("button").forEach((b) => b.classList.toggle("on", b.dataset.v === mel));
   $("#outTempo").textContent = `${Math.round((state.tempo ?? 1) * 100)}%`;
@@ -106,6 +113,35 @@ function renderState() {
       <div class="acts">${state.fair ? "" : `<button data-qa="top" data-i="${i}" aria-label="Move to top">⇧</button>`}<button data-qa="del" data-i="${i}" aria-label="Remove">✕</button></div></div>`,
     )
     .join("");
+}
+
+// ------------------------------------------------------------ Live lyrics
+const live = new LiveView($("#live"), { skip: () => send({ type: "skipInterlude" }) });
+let liveSize = Number(localStorage.getItem("wk-live-size")) || 1;
+function openLive() {
+  if (live.open) return;
+  history.pushState({ live: true }, ""); // the phone's Back button closes it
+  document.body.classList.add("live");
+  $("#livePill").hidden = true;
+  live.show();
+}
+function closeLive() {
+  document.body.classList.remove("live");
+  live.hide();
+  $("#livePill").hidden = !state.now;
+}
+function bindLive() {
+  live.size(liveSize);
+  $("#nowWrap").addEventListener("click", openLive);
+  $("#lvClose").addEventListener("click", () => history.back());
+  window.addEventListener("popstate", () => live.open && closeLive());
+  document.querySelectorAll("[data-size]").forEach((b) =>
+    b.addEventListener("click", () => {
+      liveSize = Math.max(0.7, Math.min(1.8, Math.round((liveSize + 0.1 * b.dataset.size) * 10) / 10));
+      localStorage.setItem("wk-live-size", liveSize);
+      live.size(liveSize);
+    }),
+  );
 }
 
 // ------------------------------------------------------------ Lyrics settings
@@ -319,6 +355,7 @@ function bind() {
     send({ type: "queue", action: b.dataset.qa, index: Number(b.dataset.i), title: s.title, singer: s.singer });
   });
   bindYouTube();
+  bindLive();
   document.querySelectorAll("#tabs button").forEach((b) => b.addEventListener("click", () => openTab(b.dataset.tab)));
   document.querySelector(".pad").addEventListener("click", (e) => {
     const d = e.target.closest("[data-d]")?.dataset.d;
@@ -360,3 +397,4 @@ if (shared) {
   history.replaceState(null, "", location.pathname);
   window.onSharedLink(decodeURIComponent(shared[1]));
 }
+window.karaoke = { live }; // for troubleshooting from the browser console

@@ -176,6 +176,7 @@ let libraryVersion = 0;
 let libraryGz = null;
 let libraryDigits = 0;
 let playerState = {}; // now playing, queue, key, volume ... posted by the main screen
+let liveSong = {}; // words of the song that is on, for the Live view
 const screens = new Set(); // SSE clients: main screens
 const remotes = new Set(); // SSE clients: phone remotes
 
@@ -305,6 +306,21 @@ const server = http.createServer(async (req, res) => {
     if (p === "/api/state" && req.method === "POST") {
       playerState = await readBody(req, 1024 * 1024);
       send(remotes, "state", playerState);
+      return json(res, 200, { ok: true });
+    }
+
+    // Main screen -> remotes: the words of the song for the Live view (asked for when it is open)…
+    if (p === "/api/live") {
+      if (req.method === "POST") {
+        liveSong = await readBody(req, 1024 * 1024);
+        send(remotes, "live", {});
+        return json(res, 200, { ok: true });
+      }
+      return json(res, 200, liveSong);
+    }
+    // …and where the song is now, every 2 seconds.
+    if (p === "/api/time" && req.method === "POST") {
+      send(remotes, "time", await readBody(req, 4096));
       return json(res, 200, { ok: true });
     }
 

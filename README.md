@@ -111,6 +111,16 @@ Good to know:
 - Volume and tempo work. Key change, melody guide, lyrics design and score don't.
 - YouTube songs pause when the screen or app is hidden.
 
+## Live lyrics on every phone
+
+While a song plays, tap the title at the top of the phone remote (**🎤 Live lyrics**). The words move and change color
+together with the karaoke screen, so the singer can read them from a phone and the others can sing along.
+
+- The phones make no sound; the music comes from the karaoke screen only.
+- The phone's screen stays on while the view is open. The buttons below change the key and the size of the words (each phone has its own size).
+- YouTube songs show only the title, because their words are inside the video. Songs without lyrics show a short note.
+- Use it on phones that opened the remote link. The phone or PC that is the karaoke screen already shows the words.
+
 ## Reserved songs and top singers
 
 Open **Reserved songs** (or the **Queue** tab on the phone remote).

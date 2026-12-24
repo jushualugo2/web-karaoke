@@ -14,14 +14,27 @@
 <header id="top">
   <div id="conn" class="dot" title="Connection"></div>
   <div id="bars" aria-hidden="true"><i></i><i></i><i></i></div>
-  <div id="nowWrap">
-    <div class="label">Now playing</div>
-    <div id="now">—</div>
-  </div>
+  <button id="nowWrap" disabled>
+    <b id="livePill" hidden>🎤 Live lyrics ›</b>
+    <span class="label">Now playing</span>
+    <span id="now">—</span>
+  </button>
   <button id="btnPause" class="round" aria-label="Play or pause">▶</button>
   <button id="btnSkip" class="round" aria-label="Next song">⏭</button>
 </header>
 <button id="btnInterlude" hidden>⏩ Skip <span>interlude</span></button>
+
+<section id="live" aria-label="Live lyrics" hidden>
+  <video playsinline muted aria-hidden="true" tabindex="-1"></video>
+  <div id="lvBar"><i></i></div>
+  <div id="lvText"></div>
+  <div id="lvLost">Waiting for the karaoke screen…</div>
+  <div id="lvFoot">
+    <button id="lvClose">✕ Close</button>
+    <span id="lvKeys"><em>Key</em><button data-c="key" data-delta="-1" aria-label="Key down">−</button><output id="lvKey">0</output><button data-c="key" data-delta="1" aria-label="Key up">+</button></span>
+    <span><button data-size="-1" aria-label="Smaller words">A−</button><button data-size="1" aria-label="Bigger words">A+</button></span>
+  </div>
+</section>
 
 <main>
   <section id="tab-search" class="tab">

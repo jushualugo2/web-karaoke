@@ -20,7 +20,10 @@ button:active { transform: scale(.97); }
 .ctl h3, .sheet-title, .stepper output, #padDigits { font-family: "Baloo 2", system-ui, sans-serif; }
 .dot { width: 10px; height: 10px; border-radius: 50%; background: #ff5f5f; flex: none; }
 .dot.on { background: #4ade80; box-shadow: 0 0 8px #4ade80; }
-#nowWrap { flex: 1; min-width: 0; }
+#nowWrap { flex: 1; min-width: 0; padding: 0; border: 0; border-radius: 8px; background: none; text-align: left; color: inherit; }
+#nowWrap > span { display: block; } #nowWrap:active { transform: none; opacity: .7; }
+#livePill:not([hidden]) + .label { display: none; } /* one line is all a small phone has room for */
+#livePill { display: inline-block; padding: 1px 10px; border-radius: 99px; background: #ffd34d; color: #2a1240; font-size: 12px; line-height: 1.5; white-space: nowrap; }
 .label { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .1em; }
 #now { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
 #now b { color: var(--accent-2); }
@@ -86,6 +89,38 @@ main { flex: 1; overflow: hidden; display: flex; flex-direction: column; }
 #toast { position: fixed; left: 50%; bottom: 90px; transform: translateX(-50%) translateY(10px); opacity: 0; background: linear-gradient(90deg, #ff4f9a, #8b5cf6); font-weight: 700; box-shadow: 0 8px 26px rgba(0,0,0,.5); padding: 10px 18px; border-radius: 999px; transition: .2s; pointer-events: none; max-width: 90vw; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; z-index: 20; }
 #toast.show { opacity: 1; transform: translateX(-50%); }
 
+
+/* Live lyrics: the words of the song on the karaoke screen */
+body.live main, body.live #tabs, body.live #btnInterlude { display: none !important; }
+#live { --lv-size: calc(min(7.6vw, 9vh) * var(--lv-scale, 1)); position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden; background: linear-gradient(160deg, #131a45, #2a1240 60%, #0a1028); }
+#live video { position: absolute; left: 0; top: 0; width: 100%; height: 100%; object-fit: fill; opacity: .5; pointer-events: none; }
+#lvBar { position: relative; height: 4px; flex: none; background: rgba(255,255,255,.12); }
+#lvBar i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, var(--accent), #ffd34d); }
+#lvText { position: relative; flex: 1; min-height: 0; overflow-x: hidden; overflow-y: auto; text-align: center; padding: 14px 14px 45vh; font-family: var(--ly-font); font-weight: 800; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; }
+#lvText.upper .lv-line { text-transform: uppercase; }
+.lv-head { font: 600 14px/1.4 system-ui, sans-serif; color: #c4cbea; margin-bottom: 8px; }
+/* Only the brightness changes: the words never jump to another size. */
+.lv-line { font-size: var(--lv-size); line-height: 1.22; padding: .24em 0; white-space: pre-wrap; opacity: .7; transition: opacity .25s; }
+.lv-line.on { opacity: 1; } .lv-line.done { opacity: .28; }
+.lv-line .w { white-space: nowrap; } .lv-line .w.split { white-space: normal; }
+.lv-line .syl, .lv-line .syl > s { white-space: nowrap; }
+.syl { position: relative; display: inline-block; color: var(--ly-base); text-shadow: 0 2px 6px rgba(0,0,0,.6); }
+.syl > s { position: absolute; left: 0; top: 0; width: var(--p, 0%); overflow: hidden; text-decoration: none; color: var(--ly-sung); }
+.lv-gap { display: flex; align-items: center; justify-content: center; gap: 12px; min-height: 46px; font: 700 17px/1.3 "Baloo 2", system-ui, sans-serif; color: rgba(255,255,255,.35); }
+.lv-gap.on { color: #ffd34d; } .lv-gap.dots { font-size: 26px; letter-spacing: .12em; color: var(--ly-sung); }
+.lv-skip { display: none; padding: 7px 14px; border-radius: 99px; border: 0; font: 700 14px/1.3 system-ui, sans-serif; color: #fff; background: linear-gradient(135deg, var(--accent), #b44dff); }
+.lv-gap.long .lv-skip { display: block; }
+#lvText img { display: block; width: min(320px, 80%); margin: 6vh auto 0; border-radius: 16px; box-shadow: 0 10px 34px rgba(0,0,0,.5); }
+.lv-msg { margin-top: 5vh; font-size: min(28px, 7.6vw); line-height: 1.25; }
+.lv-note { margin: 12px auto 0; max-width: 420px; font: 400 16px/1.45 system-ui, sans-serif; color: #c4cbea; }
+#lvLost { display: none; position: absolute; left: 50%; top: 14px; transform: translateX(-50%); padding: 8px 16px; border-radius: 99px; background: rgba(0,0,0,.75); font-size: 14px; white-space: nowrap; }
+#live.lost #lvLost { display: block; }
+#lvFoot { position: relative; flex: none; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 10px calc(8px + env(safe-area-inset-bottom)); background: rgba(7,10,20,.8); font-size: 14px; color: #c4cbea; }
+#lvFoot span { display: flex; align-items: center; gap: 6px; } #lvKeys { visibility: hidden; } #live.key #lvKeys { visibility: visible; }
+#lvFoot button { padding: 9px 12px; min-width: 42px; background: rgba(255,255,255,.12); color: #fff; font-weight: 700; white-space: nowrap; }
+#lvFoot em { font-style: normal; }
+@media (max-width: 340px) { #lvFoot em { display: none; } #lvFoot button { padding: 9px 8px; min-width: 38px; } #lvKeys::before { content: "♪"; } }
+#lvFoot output { min-width: 24px; text-align: center; font-weight: 700; color: #fff; }
 
 /* Reserved songs and top singers */
 #btnFair { display: block; width: calc(100% - 24px); margin: 0 12px 6px; padding: 9px 14px; text-align: left; }

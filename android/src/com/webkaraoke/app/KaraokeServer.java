@@ -102,6 +102,7 @@ public class KaraokeServer {
     private final List<Client> remotes = new CopyOnWriteArrayList<>();
     private volatile String libraryBody = "{\"songs\":[]}";
     private volatile int libraryVersion = 0;
+    private volatile String liveSong = "{}"; // words of the song that is on, for the Live view
     private volatile String state = "{}";
     private volatile int port;
 
@@ -318,6 +319,20 @@ public class KaraokeServer {
         if (path.equals("/api/state") && method.equals("POST")) {
             state = new String(body, UTF8).trim();
             broadcast(remotes, "state", state);
+            sendJson(out, 200, "{\"ok\":true}");
+            return;
+        }
+        // The words of the song for the Live view on the phones, and where the song is now.
+        if (path.equals("/api/live")) {
+            if (method.equals("POST")) {
+                liveSong = new String(body, UTF8).trim();
+                broadcast(remotes, "live", "{}");
+                sendJson(out, 200, "{\"ok\":true}");
+            } else sendJson(out, 200, liveSong);
+            return;
+        }
+        if (path.equals("/api/time") && method.equals("POST")) {
+            broadcast(remotes, "time", new String(body, UTF8).trim());
             sendJson(out, 200, "{\"ok\":true}");
             return;
         }

@@ -1014,6 +1014,7 @@ function stopAll() {
   engine.stop();
   now = null;
   lyricsView.load([]);
+  publishLive();
   $("#titleCard").hidden = true;
   $("#songVideo").classList.remove("on");
   document.body.classList.remove("yt");
@@ -1045,6 +1046,7 @@ async function startSong(song) {
     engine.setTempo(1);
   }
   now = { song, lyrics: null };
+  publishLive();
   if (!song.isMedia) {
     turns.sang(song);
     arrange();
@@ -1086,6 +1088,8 @@ async function startSong(song) {
         openPanel("settings");
         now = null;
         updateIdle();
+        publishState();
+        publishLive();
         return;
       }
       const buf = await file.arrayBuffer();
@@ -1097,6 +1101,7 @@ async function startSong(song) {
       if (lyr.title && !song.artist && lyr.artist) song.artist = lyr.artist;
       now.lyrics = lyr;
       lyricsView.load(lyr.lines);
+      publishLive();
       showTitleCard(song, lyr);
       await engine.playMidi(buf, song.entry.name);
       startScore(token);
@@ -1110,6 +1115,7 @@ async function startSong(song) {
       }
       now.lyrics = lyr;
       lyricsView.load(lyr.lines);
+      publishLive();
       const video = song.kind === "video" || isVideo(song.entry.name);
       bg.setPaused(video);
       $("#songVideo").classList.toggle("on", video);
@@ -1667,6 +1673,40 @@ function bindMedia() {
 const remote = { available: false, addresses: [], port: location.port, count: 0 };
 let stateTimer;
 
+// The Live view on the phones gets the words once per song, and the time every 2 seconds or when it jumps.
+const live = { screen: Math.random().toString(36).slice(2, 8), n: 0, id: "", sent: "", from: null, at: 0 };
+const postJson = (url, body) => fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+function publishLive() {
+  if (!remote.available) return;
+  const id = (live.id = `${live.screen}-${++live.n}`);
+  const s = now?.song;
+  const ms = (x) => Math.round(x * 1000) / 1000;
+  const words = (now?.lyrics?.lines || []).map((l) => l.syl.map((y) => [ms(y.t), ms(y.d), y.text]));
+  postJson("api/live", !s ? { id } : {
+    id, title: s.title, artist: s.artist, singer: s.singer || "",
+    midi: s.kind === "midi", yt: s.kind === "youtube" ? s.video : undefined, ready: !!now.lyrics, lines: words,
+  }).then((r) => {
+    if (!r.ok || id !== live.id) return;
+    live.sent = id;
+    publishTime(true);
+  }).catch(() => {});
+}
+function publishTime(asked) {
+  if (!remote.count || !now || !engine.mode || live.sent !== live.id) return;
+  const at = performance.now(), t = engine.currentTime, rate = engine.tempo;
+  const on = !engine.paused && engine.ctx?.state !== "suspended";
+  // The phones count on by themselves from the last jump: tell them when the song is no longer where they think.
+  const f = live.from;
+  const same = f && f.id === live.id && f.on === on && f.rate === rate;
+  const off = same ? Math.abs(t - (on ? f.t + (rate * (at - f.at)) / 1000 : f.t)) : Infinity;
+  const slack = engine.mode === "youtube" ? 1.5 : 0.2; // YouTube tells its time in steps
+  const jump = off > 1.5 || (off > slack && at - live.at > 1000);
+  if (asked !== true && !jump && at - live.at < 2000) return;
+  live.at = at;
+  if (jump) live.from = { id: live.id, at, t, rate, on };
+  postJson("api/time", { id: live.id, t: Math.round(t * 1000) / 1000, rate, on, jump, sec: Math.round(engine.duration) || 0 }).catch(() => {});
+}
+
 function publishState() {
   if (!remote.available) return;
   clearTimeout(stateTimer);
@@ -1814,7 +1854,9 @@ function connectRemote() {
       publishState();
       refreshRemoteInfo();
     }
+    publishLive(); // also after the server was restarted
   });
+  setInterval(publishTime, 200);
   es.addEventListener("command", (e) => handleCommand(JSON.parse(e.data)));
   es.addEventListener("files", () => refreshLibrary().catch((err) => console.warn("Library refresh failed", err)));
   es.addEventListener("remotes", (e) => {
@@ -1824,6 +1866,7 @@ function connectRemote() {
     chip.textContent = `📱 ${remote.count}`;
     if (openName === "remote") refreshRemoteInfo();
     publishState();
+    publishTime(true);
   });
 }
 

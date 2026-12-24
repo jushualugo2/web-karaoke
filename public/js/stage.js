@@ -1,6 +1,7 @@
 // Stage visuals: background (videos / photos / camera), two-line lyrics, countdown.
 
 import { SceneRenderer, SCENE_IDS } from "./scenes.js";
+import { drawSyllables } from "./syllables.js";
 
 const GROUP_GAP = 7; // seconds of silence that splits lyrics into "pages"
 const PRE_ROLL = 4; // seconds lines appear before a group starts
@@ -227,25 +228,7 @@ export class LyricsView {
     const fit = document.createElement("span");
     fit.className = "fit";
     line.syl.forEach((s) => (s._p = undefined)); // new spans: progress must be set again
-    // Syllables are grouped into words, so a long line can only break between words.
-    let word = null;
-    // Karaoke files put the space between words either after a syllable ("See ") or before the
-    // next one (" our"): both end the current word.
-    line.spans = line.syl.map((s) => {
-      const m = /^(\s*)(.*?)(\s*)$/s.exec(s.text);
-      const text = m[2] || s.text;
-      if (m[2] && m[1]) { fit.appendChild(document.createTextNode(m[1])); word = null; }
-      const span = document.createElement("span");
-      span.className = "syl";
-      const sung = document.createElement("s");
-      span.textContent = text;
-      sung.textContent = text;
-      span.appendChild(sung);
-      if (!word) { word = document.createElement("span"); word.className = "w"; fit.appendChild(word); }
-      word.appendChild(span);
-      if (m[2] && m[3]) { fit.appendChild(document.createTextNode(m[3])); word = null; }
-      return span;
-    });
+    line.spans = drawSyllables(line.syl, fit);
     el.style.fontSize = "";
     el.classList.remove("wrap");
     el.textContent = "";
