@@ -274,6 +274,10 @@ public class KaraokeServer {
         if (parts.length < 2) return;
         String method = parts[0].toUpperCase(Locale.ROOT);
         String target = parts[1];
+        if (target.regionMatches(true, 0, "http://", 0, 7)) { // some browsers send the whole address
+            int slash = target.indexOf('/', 7);
+            target = slash < 0 ? "/" : target.substring(slash);
+        }
 
         Map<String, String> headers = new HashMap<>();
         String h;
@@ -448,6 +452,7 @@ public class KaraokeServer {
         switch (code) {
             case 200: return "OK";
             case 206: return "Partial Content";
+            case 302: return "Found";
             case 400: return "Bad Request";
             case 403: return "Forbidden";
             case 404: return "Not Found";
@@ -496,11 +501,37 @@ public class KaraokeServer {
         try {
             in = assets.open("www" + path);
         } catch (FileNotFoundException e) {
-            sendJson(out, 404, "{\"error\":\"Not found\"}");
+            noSuchPage(out, method, path);
             return;
         }
         try {
             writeHead(out, 200, mimeOf(path), -1, "Cache-Control: no-cache\r\n");
+            if (!method.equals("HEAD")) copy(in, out, Long.MAX_VALUE);
+            out.flush();
+        } finally {
+            in.close();
+        }
+    }
+
+    /** Nothing at this address: goes to the page that was meant, or shows where to go. The same as in server.js. */
+    private void noSuchPage(OutputStream out, String method, String path) throws IOException {
+        String p = path.toLowerCase(Locale.ROOT);
+        boolean html = p.endsWith(".html") || p.endsWith(".htm");
+        String name = (html ? p.substring(0, p.lastIndexOf('.')) : p).replaceAll("[\\s/\\\\.,:;_-]", "");
+        String meant = name.equals("remote") ? "/remote" : name.isEmpty() || name.equals("index") ? "/" : null;
+        if (meant != null) {
+            writeHead(out, 302, null, 0, "Location: " + meant + "\r\nCache-Control: no-store\r\n");
+            out.flush();
+            return;
+        }
+        // Missing files and unknown api calls get a plain answer.
+        if (p.startsWith("/api/") || (!html && p.matches(".*\\.\\w+"))) {
+            sendJson(out, 404, "{\"error\":\"Not found\"}");
+            return;
+        }
+        InputStream in = assets.open("www/notfound.html");
+        try {
+            writeHead(out, 404, MIME.get("html"), -1, "Cache-Control: no-store\r\n");
             if (!method.equals("HEAD")) copy(in, out, Long.MAX_VALUE);
             out.flush();
         } finally {

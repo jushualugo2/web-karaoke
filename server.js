@@ -256,19 +256,39 @@ function safeJoin(base, rel) {
   return file === base || file.startsWith(base + path.sep) ? file : null;
 }
 
+/** The page meant by an address with a small typing mistake ("/Remote", "/remote/", "//"), or null. */
+function meantPage(pathname) {
+  const name = pathname.toLowerCase().replace(/\.html?$/, "").replace(/[\s/\\.,:;_-]/g, "");
+  return name === "remote" ? "/remote" : name === "" || name === "index" ? "/" : null;
+}
+
 function serveStatic(req, res, pathname) {
-  if (pathname === "/") pathname = "/index.html";
-  if (pathname === "/remote") pathname = "/remote.html";
-  const file = safeJoin(ROOT, decodeURIComponent(pathname));
+  pathname = decodeURIComponent(pathname);
+  const file = safeJoin(ROOT, pathname === "/" ? "/index.html" : pathname === "/remote" ? "/remote.html" : pathname);
   if (!file) return json(res, 403, { error: "Forbidden" });
-  sendFile(req, res, file);
+  fs.stat(file, (err, st) => {
+    if (!err && st.isFile()) return sendFile(req, res, file);
+    const page = meantPage(pathname);
+    if (page) {
+      res.writeHead(302, { Location: page, "Cache-Control": "no-store" });
+      return res.end();
+    }
+    // Somebody typed this: show where to go. Missing files and unknown api calls get a plain answer.
+    if (pathname.startsWith("/api/") || /\.(?!html?$)\w+$/i.test(pathname)) return json(res, 404, { error: "Not found" });
+    fs.readFile(path.join(ROOT, "notfound.html"), (e, html) => {
+      if (e) return json(res, 404, { error: "Not found" });
+      res.writeHead(404, { "Content-Type": MIME[".html"], "Content-Length": html.length, "Cache-Control": "no-store" });
+      res.end(req.method === "HEAD" ? undefined : html);
+    });
+  });
 }
 
 const server = http.createServer(async (req, res) => {
-  const url = new URL(req.url, "http://localhost");
-  const p = url.pathname;
-
   try {
+    // Not new URL(req.url, …) for a path: "//" would be read as an empty host name.
+    const url = new URL(req.url.startsWith("/") ? "http://localhost" + req.url : req.url, "http://localhost");
+    const p = url.pathname;
+
     // Server-sent event stream. role=screen for the main screen, role=remote for phones.
     if (p === "/api/events" && req.method === "GET") {
       const role = url.searchParams.get("role") === "screen" ? "screen" : "remote";

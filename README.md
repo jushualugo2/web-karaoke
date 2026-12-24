@@ -37,6 +37,22 @@ Phones stay unlocked once the password is entered, also through updates. `npm ru
 The server keeps running in the background while its notification shows. Stop it from the notification or the app.
 On an Android TV box the app shows up on the TV home screen and can be the screen itself.
 
+### Smart TVs and old browsers
+
+The karaoke screen needs **Chrome 80 or newer** (2020), or a browser built on it. On the TV, type the address the app shows
+and nothing after it, for example `http://192.168.1.5:8080`.
+
+| TV | Too old | Should work |
+|---|---|---|
+| Samsung (Tizen) | 2021 and older | 2022 and newer |
+| LG (webOS) | 2021 and older | 2022 and newer |
+
+The APK can't be installed on Samsung or LG TVs. If the TV's browser is too old, plug in an Android TV box with the app,
+connect a laptop with an HDMI cable, or mirror the phone's screen.
+
+A small mistake in the address (`/Remote`, `/remote/`) still opens the right page, and other addresses show a page with both links.
+If the TV shows a different "404 not found" page, it reached another device, such as the Wi-Fi router: check the numbers and the `:8080`.
+
 To rebuild after changing the code: `npm run apk`. This needs JDK 17+ and the Android SDK, but not Gradle or internet.
 The signing key is created once in `android/keystore/`. Keep it, because updates to an installed app must be signed with the same key.
 
