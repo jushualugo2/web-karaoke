@@ -13,7 +13,8 @@ import javax.crypto.spec.PBEKeySpec;
 /**
  * PIN lock for opening the app. Only a salted PBKDF2 hash of the PIN is stored. After 5 wrong
  * tries the wait doubles (30 s, 60 s, …). A forgotten PIN can only be cleared by clearing the
- * app's data in Android settings.
+ * app's data in Android settings. Changes are saved with commit(), not apply(): the PIN and the
+ * wrong tries must be there even if the app is closed right after.
  */
 final class PinLock {
     private static final String PREFS = "lock";
@@ -55,7 +56,7 @@ final class PinLock {
         long until = p.getLong("waitUntil", 0);
         if (now < until) return "wait:" + ((until - now + 999) / 1000);
         if (valid(pin) && MessageDigest.isEqual(hash(pin, p.getString("salt", "")), Base64.decode(p.getString("hash", ""), Base64.NO_WRAP))) {
-            p.edit().putInt("fails", 0).putLong("waitUntil", 0).apply();
+            p.edit().putInt("fails", 0).putLong("waitUntil", 0).commit();
             return "ok";
         }
         int fails = p.getInt("fails", 0) + 1;
@@ -63,10 +64,10 @@ final class PinLock {
         if (fails >= 5) {
             long wait = 30000L << Math.min(fails - 5, 6); // 30 s … 32 min
             e.putLong("waitUntil", now + wait);
-            e.apply();
+            e.commit();
             return "wait:" + (wait / 1000);
         }
-        e.apply();
+        e.commit();
         return "wrong";
     }
 
@@ -84,7 +85,7 @@ final class PinLock {
                 .putString("salt", s)
                 .putString("hash", Base64.encodeToString(hash(next, s), Base64.NO_WRAP))
                 .putInt("fails", 0).putLong("waitUntil", 0)
-                .apply();
+                .commit();
         locked = false;
         return "ok";
     }
@@ -92,7 +93,7 @@ final class PinLock {
     /** Turns the lock off; needs the current PIN. */
     static String removePin(Context c, String current) {
         String r = check(c, current);
-        if ("ok".equals(r)) prefs(c).edit().clear().apply();
+        if ("ok".equals(r)) prefs(c).edit().clear().commit();
         return r;
     }
 

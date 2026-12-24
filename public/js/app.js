@@ -10,7 +10,8 @@ import {
   scanHandle, scanFileList, scanServer, buildCatalogue, isVideo, rememberHandle, kvGet, kvSet, loadServerPack, loadLocalPack,
 } from "./library.js";
 
-import { YouTubeResults, cleanVideo, linkedVideo, selectOldLink } from "./youtube.js";
+import { YouTubeResults, SavedVideos, cleanVideo, linkedVideo, selectOldLink } from "./youtube.js";
+import { Turns, TopScores, packParty, readParty } from "./party.js";
 import { byAddress } from "./yt-player.js";
 
 const $ = (s, root = document) => root.querySelector(s);
@@ -35,6 +36,7 @@ const DEFAULTS = {
   titleCard: true,
   score: true, // score each song by listening through the microphone
   countdown: true,
+  fairTurns: false, // singers take turns in the reserved list
   resetKey: true,
   dockHidden: false, // control bar hidden with its Hide button
   volume: 0.8,
@@ -350,6 +352,7 @@ async function afterScan() {
   publishLibrary();
   updateIdle();
   toast(`Loaded ${catalogue.length.toLocaleString()} songs`);
+  restoreParty();
 }
 
 function folderStats() {
@@ -538,6 +541,8 @@ async function loadSoundfontBuffer(buffer, label, name) {
   }
 }
 
+const showSetup = () => ($("#setup").hidden = linkOnly);
+
 async function initFolder() {
   bindSetup();
   // A server with its own song folder (e.g. a phone) wins over a local folder.
@@ -547,14 +552,14 @@ async function initFolder() {
     $(".setup-card p").textContent = "No songs found on this device yet.";
     $(".setup-actions").innerHTML = '<button class="primary" onclick="history.back()">Set up the song folder</button>';
     $("#setupNote").textContent = "Go back, allow file access, and put your songs in the WebKaraoke folder.";
-    $("#setup").hidden = false;
+    showSetup();
     return;
   }
   if (!supportsFolderAccess) {
     $("#setupPick").hidden = true;
     $("#setupFallback").hidden = false;
     $("#setupNote").textContent = "This browser can't remember folders, so you'll choose it each visit. Chrome or Edge remember it.";
-    $("#setup").hidden = false;
+    showSetup();
     return;
   }
   const saved = await rememberedFolder().catch(() => null);
@@ -574,7 +579,7 @@ async function initFolder() {
       if (await requestPermission(saved.handle)) loadFromHandle(saved.handle).catch((e) => toast(e.message, true));
     };
   }
-  $("#setup").hidden = false;
+  showSetup();
   (saved ? $("#setupReconnect") : $("#setupPick")).focus();
 }
 
@@ -694,16 +699,19 @@ function moveSel(delta) {
 
 // ---------------------------------------------------------------- YouTube tab
 let songTab = "mine"; // mine | youtube
+const videos = new SavedVideos("wk-youtube");
 const ytResults = new YouTubeResults($("#ytResults"), {
   toast,
   focusSearch: () => $("#search").focus(),
   warning: byAddress ? "YouTube blocks many videos on this device. More of them play on the main phone or computer." : "",
-  row: () => `<div class="row-btns"><button class="res" data-do="reserve" title="Reserve">RES</button>` +
+  saved: () => videos.list,
+  clear: () => { videos.clear(); ytResults.home(); publishState(); },
+  row: () => `<div class="row-btns"><button data-do="fav" class="fav">☆</button><button class="res" data-do="reserve" title="Reserve">RES</button>` +
     `<button data-do="prio" title="1st Reserve: before the others">1ST RES</button><button data-do="now" title="Play now">▶</button></div>`,
 });
 
 /** A YouTube video as a song for the queue. */
-const youtubeSong = (v) => ({ kind: "youtube", video: v.id, number: null, title: v.title, artist: v.by, entry: null });
+const youtubeSong = (v) => ({ kind: "youtube", video: v.id, number: null, title: v.title, artist: v.by, sec: v.sec, entry: null });
 
 function setSongTab(tab) {
   songTab = tab;
@@ -719,6 +727,24 @@ function setSongTab(tab) {
   else ytResults.open();
 }
 
+function starVideo(v, on) {
+  videos.star(v, on);
+  toast(on ? "★ Added to favorites" : "Removed from favorites");
+  ytResults.refresh();
+  publishState();
+}
+
+/** A YouTube link shared to the Android app (or in the address: #link=…): shows it, ready to reserve. */
+let linkOnly = false; // came for a YouTube song: the "no songs" page would be in the way
+window.onSharedLink = (text) => {
+  linkOnly = true;
+  $("#setup").hidden = true;
+  if (openName !== "songs") openPanel("songs");
+  $("#search").value = text;
+  $("#search").blur(); // no keyboard over the song
+  setSongTab("youtube");
+};
+
 function bindYouTube() {
   $$("[data-song-tab]").forEach((b) => b.addEventListener("click", () => setSongTab(b.dataset.songTab)));
   $("#ytSearch").addEventListener("click", () => ytResults.search($("#search").value));
@@ -726,13 +752,22 @@ function bindYouTube() {
     const act = e.target.closest("[data-do]")?.dataset.do;
     const v = act && ytResults.list[Number(e.target.closest("[data-yt]").dataset.yt)];
     if (!v) return;
-    if (act === "now") playNow(youtubeSong(v));
+    if (act === "fav") starVideo(v, !videos.list.some((x) => x.id === v.id && x.fav));
+    else if (act === "now") playNow(youtubeSong(v));
     else reserve(youtubeSong(v), act === "prio");
   });
   $("#songEmpty").addEventListener("click", (e) => { if (e.target.closest("button")) setSongTab("youtube"); });
 
-  const sync = () => { updateHud(); publishState(); };
-  engine.yt.onChange = sync; // paused or started again inside the video itself
+  engine.yt.onChange = () => { // started, or paused inside the video itself
+    if (now?.song.kind === "youtube" && !now.saved && engine.yt.playing) {
+      now.saved = true; // it really plays here: remember it
+      videos.used({ id: now.song.video, title: now.song.title, by: now.song.artist, sec: now.song.sec });
+      ytResults.refresh();
+    }
+    updateHud();
+    publishState();
+  };
+  videos.freshen().then(() => ytResults.refresh());
   engine.yt.onBlocked = () => toast("Press ▶ to start the video.", true); // this browser wants a tap before any sound
   engine.yt.onError = (e) => songFailed(e, playToken);
 }
@@ -747,7 +782,10 @@ function bindSongList() {
       else setSongTab("youtube");
       return;
     }
-    if (songTab === "youtube") return; // only when asked: Google allows about 100 searches a day
+    if (songTab === "youtube") { // words only when asked: Google allows about 100 searches a day
+      if (!e.target.value) ytResults.home();
+      return;
+    }
     clearTimeout(t);
     t = setTimeout(runSearch, 90);
   });
@@ -812,21 +850,65 @@ function songLabel(s) {
 /** YouTube titles can be very long: enough of it to know the song. */
 const shortTitle = (s) => (s.title.length > 50 ? `${s.title.slice(0, 48).trim()}…` : s.title);
 
-/** A queue entry: the song plus who reserved it (an object per reservation, so the same song can wait twice). */
-function forSinger(song, singer) {
-  singer = String(singer || "").replace(/\s+/g, " ").trim().slice(0, 24);
-  return singer ? Object.assign(Object.create(song), { singer }) : song;
+/**
+ * A queue entry: the song plus who reserved it (an object per reservation, so the same song can wait twice).
+ * device: the phone it came from, for singers who gave no name.
+ */
+function forSinger(song, singer, device) {
+  return Object.assign(Object.create(song), {
+    singer: String(singer || "").replace(/\s+/g, " ").trim().slice(0, 24),
+    device: String(device || "").replace(/[^\w-]/g, "").slice(0, 24),
+    pinned: false, // put first by hand
+  });
 }
 
-function reserve(song, priority = false, singer = "") {
+function reserve(song, priority = false, singer = "", device = "") {
   if (!song) return;
-  song = forSinger(song, singer);
-  if (priority) queue.unshift(song);
+  song = forSinger(song, singer, device);
+  // With fair turns, "1st" from a phone means first of that singer's own songs. On the screen itself it is really first.
+  if (priority) queue.unshift(Object.assign(song, { pinned: !(settings.fairTurns && song.device) }));
   else queue.push(song);
+  arrange();
   preload(song);
   toast(`${priority ? "1st reserve" : "Reserved"}: ${songLabel(song)}${song.artist && song.kind !== "youtube" ? ` – ${song.artist}` : ""}${song.singer ? ` (🎤 ${song.singer})` : ""}`);
   renderQueue();
   if (!now) playNext();
+}
+
+// Who sang when (for fair turns), and the reserved list: both survive closing the app.
+let turns = new Turns();
+let partyRead = false;
+const arrange = () => { if (settings.fairTurns) queue.splice(0, queue.length, ...turns.order(queue)); };
+function saveParty() {
+  if (partyRead) localStorage.setItem("wk-party", JSON.stringify(packParty(now?.song, queue, turns)));
+}
+/** Once, when the songs are known: the list from before the app was closed. It waits for ▶. */
+function restoreParty() {
+  if (partyRead) return;
+  const p = readParty(localStorage.getItem("wk-party"));
+  if (p && !lib && p.songs.some((s) => !s.yt)) return; // the song folder comes later
+  partyRead = true;
+  if (!p) return;
+  const back = [];
+  for (const s of p.songs) {
+    const video = cleanVideo(s.yt);
+    let song = video ? youtubeSong(video) : byNumber.get(s.n);
+    if (!video && song?.title !== s.t) song = catalogue.find((c) => c.title === s.t); // the numbers changed
+    if (song) back.push(Object.assign(forSinger(song, s.s, s.d), { pinned: !!s.p }));
+  }
+  const since = turns.last; // sung before the list was read
+  turns = new Turns(p.turns);
+  for (const key of since.keys()) turns.last.set(key, turns.now() + 1);
+  queue.unshift(...back);
+  renderQueue();
+  if (back.length) toast(`${back.length === 1 ? "1 reserved song is" : `${back.length} reserved songs are`} back.${now ? "" : " Press ▶ to start."}`);
+}
+function setFair(on) {
+  settings.fairTurns = $("#setFair").checked = on;
+  saveSettings();
+  arrange();
+  renderQueue();
+  toast(on ? "Fair turns on: singers take turns" : "Fair turns off: first come, first served");
 }
 
 /** Fetches a reserved song ahead of time, so it starts at once. */
@@ -835,8 +917,8 @@ function preload(song) {
   song.entry._pre = song.entry.file().catch(() => null);
 }
 
-function playNow(song, singer = "") {
-  queue.unshift(forSinger(song, singer));
+function playNow(song, singer = "", device = "") {
+  queue.unshift(forSinger(song, singer, device));
   renderQueue();
   playNext();
 }
@@ -846,23 +928,34 @@ function renderQueue() {
   ol.innerHTML = queue
     .map(
       (s, i) =>
-        `<li data-i="${i}"><span class="pos">${i + 1}</span><span class="num">${s.number != null ? pad(s.number) : s.kind === "youtube" ? "YT" : "—"}</span>` +
-        `<div class="meta"><div class="t">${esc(s.title)}</div><div class="a">${s.singer ? `<span class="singer">🎤 ${esc(s.singer)}</span> ` : ""}${esc(s.artist)}</div></div>` +
+        `<li data-i="${i}"><span class="pos">${i + 1}</span><div class="meta"><div class="t">${esc(s.title)}</div>` +
+        `<div class="a"><span class="num">${s.number != null ? pad(s.number) : s.kind === "youtube" ? "YouTube" : ""}</span> ${s.singer ? `<span class="singer">🎤 ${esc(s.singer)}</span> ` : ""}${esc(s.artist)}</div></div>` +
         `<div class="row-btns"><button data-q="play" title="Play now">▶</button><button data-q="top" title="Sing this next">⇧ Next</button><button data-q="del" title="Remove">✕</button></div></li>`,
     )
     .join("");
   $("#queueEmpty").hidden = queue.length > 0;
-  $("#queueCount").textContent = queue.length ? `${queue.length} waiting` : "";
+  $("#queueCount").textContent = queue.length ? `(${queue.length})` : "";
+  $("#queueClear").hidden = !queue.length;
   $("#dockQueueCount").textContent = queue.length || "";
+  updateIdle();
   updateHud();
   publishState();
+  saveParty();
+}
+
+/** The song a phone means: its list can be a moment old, and fair turns move songs around. */
+function queueIndex({ index, title, singer }) {
+  const i = Number(index), same = (s) => s && s.title === title && s.singer === (singer || "");
+  return title == null || same(queue[i]) ? i : queue.findIndex(same);
 }
 
 function queueAction(act, i) {
   if (i < 0 || i >= queue.length) return;
   const [s] = queue.splice(i, 1);
-  if (act === "top") queue.unshift(s);
-  else if (act === "play") {
+  if (act === "top") {
+    queue.unshift(Object.assign(s, { pinned: true }));
+    arrange();
+  } else if (act === "play") {
     queue.unshift(s);
     renderQueue();
     playNext();
@@ -888,6 +981,22 @@ function bindQueue() {
     queue.length = 0;
     renderQueue();
   });
+  $("#setFair").checked = settings.fairTurns;
+  $("#setFair").addEventListener("change", (e) => setFair(e.target.checked));
+  $$("[data-queue-tab]").forEach((b) => b.addEventListener("click", () => setQueueTab(b.dataset.queueTab)));
+  $("#topClear").addEventListener("click", () => {
+    if (!confirm("Clear the top singers list?")) return;
+    scores.list = [];
+    saveScores();
+  });
+  $("#idleStart").addEventListener("click", () => playNext());
+  renderTop();
+}
+
+function setQueueTab(tab) {
+  $$("[data-queue-tab]").forEach((b) => b.setAttribute("aria-selected", String(b.dataset.queueTab === tab)));
+  $("#queuePage").hidden = tab !== "queue";
+  $("#topPage").hidden = tab !== "top";
 }
 
 // ================================================================ playback
@@ -913,6 +1022,7 @@ function stopAll() {
   updateIdle();
   updateHud();
   publishState();
+  saveParty();
 }
 
 function songFailed(e, token) {
@@ -935,6 +1045,11 @@ async function startSong(song) {
     engine.setTempo(1);
   }
   now = { song, lyrics: null };
+  if (!song.isMedia) {
+    turns.sang(song);
+    arrange();
+  }
+  renderQueue();
   addHistory(song);
   $("#titleCard").hidden = true;
   const isYt = song.kind === "youtube";
@@ -1071,11 +1186,30 @@ function showScore() {
   };
   requestAnimationFrame(step);
   setTimeout(() => (card.hidden = true), 6200);
+  const special = r.heard ? scores.add({ singer: song?.singer, score: r.score, title: song?.title }) : "";
+  if (r.heard) saveScores();
+  $(".sc-best", card).textContent = special === "top" ? "🥇 New top score!" : special === "best" ? "🎉 Your best so far!" : "";
   lastScore = { score: r.heard ? r.score : null, title: song?.title || "", singer: song?.singer || "", at: Date.now() };
   publishState();
   return true;
 }
 let lastScore = null;
+
+// The best score of each singer
+let savedScores = null;
+try { savedScores = JSON.parse(localStorage.getItem("wk-scores")); } catch { /* start again */ }
+const scores = new TopScores(savedScores);
+function saveScores() {
+  localStorage.setItem("wk-scores", JSON.stringify(scores.list));
+  renderTop();
+  publishState();
+}
+function renderTop() {
+  $("#topList").innerHTML = scores.list.slice(0, 20).map((s, i) =>
+    `<li><span class="pos">${["🥇", "🥈", "🥉"][i] || i + 1}</span><div class="meta"><div class="t">${esc(s.singer)}</div><div class="a">${esc(s.title)}</div></div><b class="points">${s.score}</b></li>`).join("");
+  $("#topEmpty").hidden = scores.list.length > 0;
+  $("#topTools").hidden = !scores.list.length;
+}
 
 // Songs sung on this screen, newest first (the remote's "Recent" list).
 const sung = JSON.parse(localStorage.getItem("wk-sung") || "[]");
@@ -1101,6 +1235,9 @@ function showTitleCard(song, lyr) {
 
 function updateIdle() {
   $("#idle").hidden = !!now;
+  $("#idle").classList.toggle("waiting", !now && queue.length > 0); // a list from before: one tap starts it
+  $("#idleStart").hidden = !queue.length;
+  $("#idleStart span").textContent = `(${queue.length} waiting)`;
   document.body.classList.toggle("singing", !!now);
 }
 
@@ -1305,6 +1442,7 @@ function openPanel(name) {
   openName = name;
   p.hidden = false;
   panelLayout(true);
+  if (name === "queue") setQueueTab("queue");
   if (name === "songs") {
     renderRows(true);
     $("#search").focus();
@@ -1548,6 +1686,9 @@ function publishState() {
         interlude: interlude ? interlude.label : null,
         score: settings.score,
         lastScore,
+        fair: settings.fairTurns,
+        top: scores.list.slice(0, 10).map(({ singer, score, title }) => ({ singer, score, title })),
+        videos: videos.list.slice(0, 40).map(({ id, title, by, sec, fav }) => ({ id, title, by, sec, fav: fav || undefined })),
         tempo: engine.tempo,
         volume: engine.volume,
         songCount: catalogue.length,
@@ -1577,13 +1718,19 @@ function handleCommand(c) {
   const song = video ? youtubeSong(video) : c.number != null ? byNumber.get(Number(c.number)) : null;
   switch (c.type) {
     case "reserve":
-      if (song) reserve(song, !!c.priority, c.singer);
+      if (song) reserve(song, !!c.priority, c.singer, c.device || "phone");
       break;
     case "playNow":
-      if (song) playNow(song, c.singer);
+      if (song) playNow(song, c.singer, c.device || "phone");
+      break;
+    case "star":
+      if (video) starVideo(video, !!c.value);
+      break;
+    case "fair":
+      setFair(!!c.value);
       break;
     case "queue":
-      queueAction(c.action, Number(c.index));
+      queueAction(c.action, queueIndex(c));
       break;
     case "key":
       setKey(c.value != null ? Number(c.value) : engine.key + Number(c.delta || 0));
@@ -1705,8 +1852,13 @@ function boot() {
   engine.init().catch((e) => toast(`Audio engine failed: ${e.message}`, true));
   initFolder().catch((e) => {
     console.error(e);
-    $("#setup").hidden = false;
-  });
+    showSetup();
+  }).then(restoreParty);
+  const shared = /^#link=(.+)/.exec(location.hash);
+  if (shared) {
+    history.replaceState(null, "", location.pathname + location.search);
+    window.onSharedLink(decodeURIComponent(shared[1]));
+  }
   window.addEventListener("resize", () => renderRows(true));
 }
 

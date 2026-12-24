@@ -44,6 +44,9 @@ details[open] > summary::before { content: "▾ "; }
 .yt-meta { flex: 1 1 120px; min-width: 0; }
 .yt-meta b { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; font-weight: 600; font-size: 15px; line-height: 1.3; overflow-wrap: anywhere; }
 .yt-meta span { display: block; color: var(--muted); font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.yt-head { padding: 12px 14px 4px; font-family: "Baloo 2", system-ui, sans-serif; font-weight: 700; font-size: 18px; line-height: 1.3; }
+.yt-row.fav .yt-meta b::before { content: "★ "; color: #ffd34d; }
+.points { flex: none; min-width: 44px; text-align: right; font-family: "Baloo 2", system-ui, sans-serif; font-size: 24px; line-height: 1.2; color: #ffd34d; font-variant-numeric: tabular-nums; }
 .yt-note { padding: 26px 20px; text-align: center; color: var(--muted); }
 .yt-note.small { padding: 16px 20px 22px; font-size: 13px; }
 .yt-key { display: inline-block; margin-top: 12px; padding: 7px 14px; border-radius: 999px; font-size: 13px; background: transparent; border: 1px solid var(--line); color: var(--muted); }

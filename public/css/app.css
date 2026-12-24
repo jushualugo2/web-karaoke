@@ -80,6 +80,12 @@ select, input[type="search"], input[type="text"] {
   background: linear-gradient(135deg, var(--accent), #b44dff); box-shadow: 0 10px 34px rgba(255,79,154,.45); }
 #idlePick::after { content: ""; position: absolute; top: 0; right: 0; bottom: 0; left: 0; border-radius: inherit; box-shadow: 0 0 0 3px rgba(255,79,154,.7); animation: ripple 2s ease-out infinite; pointer-events: none; }
 @keyframes ripple { to { transform: scale(1.14, 1.4); opacity: 0; } }
+/* songs still waiting from before the app was closed: Start is the main button */
+#idleStart { font-family: "Baloo 2", system-ui, sans-serif; font-weight: 800; font-size: clamp(20px, 4.4vh, 40px); padding: .45em 1.1em; border: 0; border-radius: 999px; color: #fff; background: linear-gradient(135deg, var(--accent), #b44dff); box-shadow: 0 10px 34px rgba(255,79,154,.45); }
+#idleStart span { font-size: .6em; font-weight: 600; }
+.waiting #idlePick { font-size: clamp(16px, 2.8vh, 26px); background: rgba(255,255,255,.12); box-shadow: none; }
+.waiting #idlePick::after, .waiting #idleHint { display: none; }
+@media (orientation: landscape) and (max-width: 530px) { #idle.waiting #idleRemote { display: none; } }
 /* music notes drifting up behind the welcome text */
 .notes { position: absolute; top: 0; right: 0; bottom: 0; left: 0; overflow: hidden; pointer-events: none; }
 .notes i { position: absolute; bottom: -12vh; font-style: normal; font-size: clamp(26px, 6vh, 64px); opacity: 0; animation: note 11s linear infinite; }
@@ -272,15 +278,27 @@ body.dock-hidden #dock { opacity: 0; transform: translateX(-50%) translateY(30px
 .panel header .searchrow { flex: 1 1 100%; display: flex; gap: 8px; min-width: 0; }
 .panel header input[type="search"] { flex: 1; min-width: 0; }
 #songsMine { flex: 1; display: flex; flex-direction: column; }
+.panel-page { flex: 1; display: flex; flex-direction: column; }
+.panel-page .rows { flex: 0 1 auto; min-height: 0; }
+.tools { flex: none; display: flex; align-items: center; justify-content: flex-end; gap: 12px; padding: 10px 14px; border-bottom: 1px solid var(--line); }
+.tools label { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; font-weight: 600; cursor: pointer; }
+.tools small { display: block; color: var(--muted); font-weight: 400; font-size: 12.5px; line-height: 1.3; }
+#topTools { border-bottom: 0; }
+#panel-queue header { flex-wrap: nowrap; }
+@media (max-width: 420px) { #panel-queue header { padding: 12px 10px; } #panel-queue header .tabs button { padding: 5px 9px; font-size: 14px; } }
+@media (max-width: 340px) { #panel-queue header .tabs button { padding: 5px 7px; font-size: 13px; } }
+.row-btns button.fav { color: #ffd34d; font-size: 17px; line-height: 1; }
 #songCount { font-size: 13px; white-space: nowrap; }
 #ytResults { flex: 1; overflow-y: auto; -webkit-overflow-scrolling: touch; }
 #ytResults .row-btns { flex: 1 1 100%; justify-content: flex-end; }
 #ytResults .row-btns button { padding: 6px 14px; }
+#ytResults .row-btns button.fav { padding: 6px 11px; margin-right: auto; }
 .yt-try { margin-top: 14px; }
 /* Short screens: a slim top, so the list keeps its room */
 @media (max-height: 500px) {
-  #panel-songs header { padding: 6px 10px; gap: 6px; }
-  #panel-songs header .tabs button, #panel-songs header .close { padding: 3px 10px; font-size: 14px; }
+  #panel-songs header, #panel-queue header { padding: 6px 10px; gap: 6px; }
+  #panel-songs header .tabs button, #panel-songs header .close, #panel-queue header .tabs button, #panel-queue header .close { padding: 3px 10px; font-size: 14px; }
+  .tools { padding: 6px 12px; } .tools label small { display: none; }
   #panel-songs header input, #panel-songs header .primary { padding: 5px 10px; font-size: 15px; }
 }
 .panel .close { margin-left: auto; background: transparent; border: 0; font-size: 18px; }
@@ -317,6 +335,7 @@ body.dock-hidden #dock { opacity: 0; transform: translateX(-50%) translateY(30px
 .rows { list-style: none; margin: 0; padding: 0; overflow-y: auto; flex: 1; }
 .rows li { display: flex; align-items: center; gap: 12px; padding: 10px 12px 10px 16px; border-bottom: 1px solid rgba(255,255,255,.05); }
 .rows li .pos { color: var(--muted); min-width: 26px; font-variant-numeric: tabular-nums; }
+.rows li .meta .num { min-width: 0; font-size: 12.5px; }
 .rows li.playing { background: rgba(255,79,154,.12); }
 
 .tabs { display: flex; gap: 4px; background: #0d1430; padding: 3px; border-radius: 10px; }
@@ -347,10 +366,10 @@ body.dock-hidden #dock { opacity: 0; transform: translateX(-50%) translateY(30px
 .settings .row > input[type="range"] { width: 200px; max-width: 60%; height: 30px; accent-color: var(--accent); }
 .settings input[type="file"] { min-width: 0; flex: 1; max-width: 60%; }
 /* on/off switches */
-.settings input[type="checkbox"] { -webkit-appearance: none; appearance: none; position: relative; flex: none; width: 50px; height: 28px; margin: 0; border-radius: 99px; background: rgba(255,255,255,.14); cursor: pointer; transition: background .2s; }
-.settings input[type="checkbox"]::after { content: ""; position: absolute; left: 3px; top: 3px; width: 22px; height: 22px; border-radius: 50%; background: #fff; transition: transform .25s cubic-bezier(.3,1.6,.5,1); }
-.settings input[type="checkbox"]:checked { background: linear-gradient(135deg, var(--accent), #b44dff); }
-.settings input[type="checkbox"]:checked::after { transform: translateX(22px); }
+.settings input[type="checkbox"], .tools input[type="checkbox"] { -webkit-appearance: none; appearance: none; position: relative; flex: none; width: 50px; height: 28px; margin: 0; border-radius: 99px; background: rgba(255,255,255,.14); cursor: pointer; transition: background .2s; }
+.settings input[type="checkbox"]::after, .tools input[type="checkbox"]::after { content: ""; position: absolute; left: 3px; top: 3px; width: 22px; height: 22px; border-radius: 50%; background: #fff; transition: transform .25s cubic-bezier(.3,1.6,.5,1); }
+.settings input[type="checkbox"]:checked, .tools input[type="checkbox"]:checked { background: linear-gradient(135deg, var(--accent), #b44dff); }
+.settings input[type="checkbox"]:checked::after, .tools input[type="checkbox"]:checked::after { transform: translateX(22px); }
 .settings label.row { flex-wrap: nowrap; }
 .lyric-preview {
   background: linear-gradient(135deg, #1b2a55, #3a1740); border-radius: 14px; padding: 12px; margin: 0 0 14px; overflow: hidden;
@@ -533,6 +552,7 @@ body:not(.dock-hidden) #scoreCard { padding-bottom: var(--dock-top, 0px); }
 .sc-stars { font-size: clamp(26px, 6vh, 70px); color: #ffd34d; letter-spacing: .15em; margin: 1vh 0; }
 .sc-msg { font-family: var(--ly-font); font-size: clamp(22px, min(6vh, 8vw), 72px); font-weight: 800; color: #fff; padding: 0 4vw; }
 .sc-who { margin-top: 1.4vh; font-size: clamp(16px, 3.4vh, 40px); color: #dfe5ff; }
+.sc-best { min-height: 1.4em; margin-top: 1vh; font-size: clamp(16px, 3.4vh, 40px); font-weight: 800; color: #ffd34d; }
 #scoreCard.low .sc-num { font-size: clamp(60px, 16vh, 200px); opacity: .5; }
 .sc-party { position: absolute; top: 0; right: 0; bottom: 0; left: 0; overflow: hidden; pointer-events: none; }
 .sc-party i { position: absolute; top: -20px; width: 10px; height: 16px; border-radius: 3px; animation: fall 3s linear infinite both; }

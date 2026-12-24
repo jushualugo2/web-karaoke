@@ -103,11 +103,23 @@ public class MainActivity extends Activity {
                 return null;
             }
 
+            @Override
+            public void onPageStarted(WebView view, String url, android.graphics.Bitmap favicon) {
+                pageReady = false;
+            }
+
+            @Override
+            public void onPageFinished(WebView view, String url) {
+                pageReady = true;
+                openShared();
+            }
+
             /** Low-memory phones may kill the page's process; without this the whole app would crash. */
             @Override
             public boolean onRenderProcessGone(WebView view, android.webkit.RenderProcessGoneDetail detail) {
                 web = null;
                 loaded = false;
+                pageReady = false;
                 handler.removeCallbacksAndMessages(null);
                 if (view.getParent() instanceof android.view.ViewGroup) ((android.view.ViewGroup) view.getParent()).removeView(view);
                 view.destroy();
@@ -154,6 +166,7 @@ public class MainActivity extends Activity {
         if (Access.isActivated(this)) startApp();
         else web.loadUrl("file:///android_asset/www/activate.html"); // nothing runs until the access password is entered
         handleInstallStatus(getIntent());
+        takeShared(getIntent());
     }
 
     private PermissionRequest pendingWebPermission; // a page's camera/mic request waiting for Android's answer
@@ -209,13 +222,50 @@ public class MainActivity extends Activity {
         }
         autoSetup();
         if (loaded) web.evaluateJavascript("window.onAndroidResume && onAndroidResume()", null);
+        openShared();
     }
 
     @Override
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         handleInstallStatus(intent);
+        takeShared(intent); // opened in onResume, which comes next
         if (!loaded && Access.isActivated(this)) waitForServer();
+    }
+
+    private boolean pageReady;
+    private String shared; // a YouTube link from another app's Share menu, until it can be shown
+    private static final java.util.regex.Pattern YOUTUBE_LINK =
+            java.util.regex.Pattern.compile("https?://(?:[\\w-]+\\.)*(?:youtube\\.com|youtu\\.be)/[\\w./?=&%:#-]+", java.util.regex.Pattern.CASE_INSENSITIVE);
+
+    /** YouTube app: Share, then Web Karaoke. Only the link itself is used. */
+    private void takeShared(Intent intent) {
+        if (intent == null || !Intent.ACTION_SEND.equals(intent.getAction())) return;
+        setIntent(new Intent(this, MainActivity.class)); // once: not again when the app is opened from the recent apps
+        if ((intent.getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0) return;
+        String text = intent.getStringExtra(Intent.EXTRA_TEXT);
+        java.util.regex.Matcher m = YOUTUBE_LINK.matcher(text == null ? "" : text.substring(0, Math.min(text.length(), 2000)));
+        if (m.find()) shared = m.group();
+        else android.widget.Toast.makeText(this, "Only YouTube links can be shared here.", android.widget.Toast.LENGTH_LONG).show();
+    }
+
+    /** Shows the shared song, ready to reserve. Waits for the access password, the PIN and the page. */
+    private void openShared() {
+        if (shared == null || web == null || !loaded || !pageReady || !Access.isActivated(this) || PinLock.isLocked(this)) return;
+        Uri at = Uri.parse(String.valueOf(web.getUrl()));
+        if (!"localhost".equals(at.getHost())) return;
+        String link = Uri.encode(shared);
+        shared = null;
+        if ("/phone.html".equals(at.getPath())) {
+            // The songs play on this phone, unless a TV or computer is already the karaoke screen.
+            KaraokeServer s = KaraokeService.server;
+            boolean elsewhere = s != null && s.screenCount() > 0;
+            if (!elsewhere) setFullscreen(true);
+            web.loadUrl("http://localhost:" + at.getPort() + (elsewhere ? "/remote" : "/") + "#link=" + link);
+        } else {
+            // Uri.encode leaves only letters, numbers, % and _-!.~'()* : safe between double quotes.
+            web.evaluateJavascript("(function(l){window.onSharedLink?onSharedLink(decodeURIComponent(l)):(location.hash='link='+l)})(\"" + link + "\")", null);
+        }
     }
 
     @Override
@@ -500,7 +550,14 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public String unlock(String pin) {
             if (!controlPage) return "";
-            return PinLock.unlock(MainActivity.this, pin);
+            String r = PinLock.unlock(MainActivity.this, pin);
+            if ("ok".equals(r)) runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                    openShared();
+                }
+            });
+            return r;
         }
 
         @JavascriptInterface

@@ -44,8 +44,16 @@
   </section>
 
   <section id="tab-queue" class="tab" hidden>
-    <div id="queue" class="list"></div>
-    <div id="queueInfo" class="info">No songs reserved.</div>
+    <div class="searchbar"><div class="seg" id="queueMode"><button data-v="queue" class="on">Reserved</button><button data-v="top">🏆 Top singers</button></div></div>
+    <div id="queuePage">
+      <button id="btnFair" aria-pressed="false"><b>👥 Fair turns: <span>Off</span></b><small>Singers take turns, by the name on their phone</small></button>
+      <div id="queue" class="list"></div>
+      <div id="queueInfo" class="info">No songs reserved.</div>
+    </div>
+    <div id="topPage" hidden>
+      <div id="topList" class="list"></div>
+      <div id="topInfo" class="info">No scores yet. Sing a song to the end with Score on.<br>Type your name in the Search tab to get on the list.</div>
+    </div>
   </section>
 
   <section id="tab-pad" class="tab" hidden>
@@ -115,7 +123,7 @@
     <div class="sheet-title"></div>
     <div class="sheet-artist"></div>
     <button class="primary" data-s="reserve">Reserve</button>
-    <button data-s="prio">1st Reserve</button>
+    <button data-s="prio" id="sheetPrio">1st Reserve</button>
     <button data-s="now">Play now</button>
     <button data-s="fav" id="sheetFav">☆ Add to favorites</button>
     <button class="link" data-s="cancel">Cancel</button>

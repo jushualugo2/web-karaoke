@@ -35,6 +35,7 @@
     <div class="notes" aria-hidden="true"><i>♪</i><i>♫</i><i>♩</i><i>♬</i><i>♪</i><i>♫</i><i>♩</i><i>♬</i></div>
     <div id="idleMain">
       <div class="logo"><span class="mic">🎤</span> Web <b>Karaoke</b></div>
+      <button id="idleStart" hidden>▶ Start <span></span></button>
       <button id="idlePick">🎵 Pick a song</button>
       <p id="idleHint">or type a song number and press <kbd>Enter</kbd></p>
     </div>
@@ -60,6 +61,7 @@
     <div class="sc-stars"></div>
     <div class="sc-msg"></div>
     <div class="sc-who"></div>
+    <div class="sc-best"></div>
   </div>
 
   <div id="interlude" hidden>
@@ -173,15 +175,27 @@
   <div id="ytResults" hidden></div>
 </section>
 
-<section class="panel" id="panel-queue" aria-label="Queue" hidden>
+<section class="panel" id="panel-queue" aria-label="Reserved songs" hidden>
   <header>
-    <h2>Reserved songs</h2>
-    <span id="queueCount" class="muted"></span>
-    <button id="queueClear" class="small">Clear all</button>
+    <div class="tabs" role="tablist">
+      <button role="tab" data-queue-tab="queue" aria-selected="true">Reserved <span id="queueCount"></span></button>
+      <button role="tab" data-queue-tab="top" aria-selected="false">🏆 Top singers</button>
+    </div>
     <button class="close" data-close title="Close (Esc)">✕</button>
   </header>
-  <ol id="queueList" class="rows"></ol>
-  <div id="queueEmpty" class="empty">No songs reserved. Type a song number or open <b>Songs</b>.</div>
+  <div class="panel-page" id="queuePage">
+    <div class="tools">
+      <label><input id="setFair" type="checkbox"><span>Fair turns<small>Singers take turns. Songs picked here count as one singer.</small></span></label>
+      <button id="queueClear" class="small">Clear all</button>
+    </div>
+    <ol id="queueList" class="rows"></ol>
+    <div id="queueEmpty" class="empty">No songs reserved. Type a song number or open <b>Songs</b>.</div>
+  </div>
+  <div class="panel-page" id="topPage" hidden>
+    <ol id="topList" class="rows"></ol>
+    <div id="topEmpty" class="empty">No scores yet. Sing a song to the end with Score on.<br>Type your name on the phone remote to see it here.</div>
+    <div class="tools" id="topTools"><button id="topClear" class="small">Clear the list</button></div>
+  </div>
 </section>
 
 <section class="panel" id="panel-media" aria-label="Media player" hidden>

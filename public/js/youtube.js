@@ -127,11 +127,67 @@ export function cleanVideo(v) {
   return { id: v.id, title: String(v.title || "YouTube video").slice(0, 200), by: String(v.by || "").slice(0, 100), sec: Math.max(0, Number(v.sec) || 0) };
 }
 
+const OLD_MS = 25 * 86400e3;
+/**
+ * The YouTube songs played on this screen, so a link is pasted only once. The ones with a ★ stay on
+ * top and are never dropped. Titles are asked again after some weeks: YouTube wants them fresh, and
+ * it drops videos that are gone.
+ */
+export class SavedVideos {
+  constructor(key) {
+    this.key = key;
+    this.list = [];
+    try {
+      for (const e of JSON.parse(localStorage.getItem(key) || "[]")) {
+        const v = cleanVideo(e);
+        if (v) this.list.push({ ...v, fav: !!e.fav, at: Number(e.at) || 0, info: Number(e.info) || 0 });
+      }
+    } catch { /* start again */ }
+  }
+  _save() {
+    this.list.sort((a, b) => b.fav - a.fav || b.at - a.at);
+    const favs = this.list.filter((v) => v.fav).length;
+    this.list.length = Math.min(this.list.length, Math.max(favs, 60));
+    localStorage.setItem(this.key, JSON.stringify(this.list));
+  }
+  _entry(video) {
+    let e = this.list.find((v) => v.id === video.id);
+    if (!e) this.list.push((e = { ...cleanVideo(video), fav: false, at: 0, info: Date.now() }));
+    return e;
+  }
+  used(video) {
+    this._entry(video).at = Date.now();
+    this._save();
+  }
+  star(video, on) {
+    this._entry(video).fav = on;
+    this._save();
+  }
+  /** Forgets the ones without a ★. */
+  clear() {
+    this.list = this.list.filter((v) => v.fav);
+    this._save();
+  }
+  async freshen() {
+    for (const v of this.list.filter((e) => Date.now() - e.info > OLD_MS)) {
+      try {
+        Object.assign(v, await videoFromLink(v.id), { info: Date.now() });
+      } catch (e) {
+        if (e.code !== "video") return; // no internet: next time
+        this.list = this.list.filter((x) => x !== v);
+      }
+      this._save();
+    }
+  }
+}
+
 /** Picture, title, channel and length of one result. */
 export function videoInfo(v) {
   return `<span class="yt-pic"><img src="https://i.ytimg.com/vi/${v.id}/mqdefault.jpg" alt="" loading="lazy" width="96" height="54">${v.sec ? `<em>${clock(v.sec)}</em>` : ""}</span>` +
     `<div class="yt-meta"><b>${esc(v.title)}</b><span>${esc(v.by)}</span></div>`;
 }
+
+const KEY_BUTTON = (text, br) => `${br ? "<br>" : ""}<button type="button" class="yt-key" data-yt-key>${text}</button>`;
 
 export const hasKey = async () => !!(await call("key")).set;
 const saveKey = (key) => call("key", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ key }) });
@@ -151,11 +207,11 @@ async function tryKey(key) {
  * The one-time setup: how to get a free Google key, and a box to paste it in.
  * done(message) is called when the key works, or when the user goes back.
  */
-export function keySetup(root, { changing = false, done }) {
+export function keySetup(root, { changing = false, back = changing, done }) {
   const link = (url, text) => `<a href="${url}" target="_blank" rel="noopener">${text}</a>`;
   root.innerHTML = `<div class="yt-setup">
     ${changing ? "" : `<h3>Paste a YouTube link</h3>
-    <p>In YouTube, open a song and tap <b>Share</b> → <b>Copy link</b>. Paste it in the box above. No setup needed.</p>`}
+    <p>In YouTube, open a song and tap <b>Share</b> → ${window.Android ? "<b>Web Karaoke</b>. Or tap <b>Copy link</b> and paste it" : "<b>Copy link</b>. Paste it"} in the box above. No setup needed.</p>`}
     <h3>${changing ? "Change the Google key" : "Or set up search by name"}</h3>
     <p>Do this once. You need a Google account. The key is free, for about 100 searches a day.</p>
     <ol>
@@ -165,7 +221,7 @@ export function keySetup(root, { changing = false, done }) {
     </ol>
     <form><input type="text" name="key" placeholder="Paste the key" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Google key"><button type="submit" class="primary">Save</button></form>
     <p class="yt-msg" role="status"></p>
-    ${changing ? '<div class="yt-links"><button type="button" data-k="back">Back</button><button type="button" data-k="remove">Remove the key</button></div>' : ""}
+    ${back ? `<div class="yt-links"><button type="button" data-k="back">Back</button>${changing ? '<button type="button" data-k="remove">Remove the key</button>' : ""}</div>` : ""}
     <p class="yt-terms">The key stays on the phone or PC that runs the app. Keep it to yourself. Uses YouTube API Services: ${link("https://www.youtube.com/t/terms", "YouTube Terms")} · ${link("https://policies.google.com/privacy", "Google Privacy")}</p>
   </div>`;
   const form = root.querySelector("form"), input = form.elements.key, msg = root.querySelector(".yt-msg"), save = form.querySelector("button");
@@ -201,38 +257,95 @@ export function keySetup(root, { changing = false, done }) {
 /**
  * The YouTube results list, the same on the screen and on the remote.
  * row(video, index) returns the buttons of a row; the caller handles clicks on them.
+ * saved() returns the songs used before ([{ id, title, by, sec, fav }]): they show until something is searched.
+ * clear() forgets the ones without a ★ (optional).
  */
 export class YouTubeResults {
-  constructor(root, { row, toast, focusSearch, warning }) {
+  constructor(root, { row, toast, focusSearch, warning, saved, clear }) {
     this.root = root;
     this.row = row;
     this.toast = toast;
     this.warning = warning ? `<div class="yt-note small">${esc(warning)}</div>` : "";
     this.focusSearch = focusSearch || (() => {});
+    this.saved = saved || (() => []);
+    this.clear = clear;
     this.list = [];
     this.shown = null; // the search text whose results are on screen
     this.ready = null; // is there a key? null = not asked yet
-    root.addEventListener("click", (e) => { if (e.target.closest("[data-yt-key]")) this.setup(true); });
+    this.atHome = false; // the saved songs (or the hint) are on screen
+    root.addEventListener("click", (e) => {
+      if (e.target.closest("[data-yt-key]")) this.setup(this.ready === true);
+      if (e.target.closest("[data-yt-clear]")) this.clear();
+    });
   }
 
-  /** Opens the tab: setup when there is no key yet, otherwise the last results or a hint. */
+  _show(html, home = false) {
+    this.atHome = home;
+    this.root.innerHTML = html;
+    if (!home) this.root.scrollTop = 0;
+  }
+  _rows(list) {
+    this.list = list;
+    return `${this.warning}<div class="yt-list">${list.map((v, i) => `<div class="yt-row" data-yt="${i}">${videoInfo(v)}${this.row(v, i)}</div>`).join("")}</div>`;
+  }
+  /** Marks the ★ songs, and shows the saved list again when songs came or went. */
+  refresh() {
+    const saved = this.saved();
+    const ids = (l) => l.map((v) => v.id).sort().join();
+    if (this.atHome && ids(saved) !== ids(this.list)) return this.home();
+    this._stars();
+  }
+  _stars() {
+    const favs = new Set(this.saved().filter((v) => v.fav).map((v) => v.id));
+    this.root.querySelectorAll("[data-yt]").forEach((r) => {
+      const on = favs.has(this.list[Number(r.dataset.yt)]?.id);
+      r.classList.toggle("fav", on);
+      const b = r.querySelector('[data-do="fav"]');
+      if (!b) return;
+      b.textContent = on ? "★" : "☆";
+      b.title = on ? "Remove from favorites" : "Add to favorites";
+      b.setAttribute("aria-pressed", String(on));
+    });
+  }
+
+  /** Before a search: the songs used before, or how to begin. */
+  home() {
+    this.shown = null;
+    this._turn = (this._turn || 0) + 1; // an answer still under way is no longer wanted
+    const saved = this.saved().slice();
+    if (!saved.length) {
+      this.list = [];
+      if (!this.ready) return this.setup(false);
+      this.note("Type a song or singer, then tap Search. Or paste a YouTube link.", KEY_BUTTON("Google key", true));
+      this.atHome = true;
+      return;
+    }
+    this._show(`<div class="yt-head">Your YouTube songs</div>${this._rows(saved)}` +
+      `<div class="yt-note small">To add a song, paste its YouTube link${this.ready ? " or search for it" : ""}.<br>` +
+      `${KEY_BUTTON(this.ready ? "Google key" : "Set up search by name")}` +
+      `${this.clear && saved.some((v) => !v.fav) ? ' <button type="button" class="yt-key" data-yt-clear>Clear songs without ★</button>' : ""}</div>`, true);
+    this._stars();
+  }
+
+  /** Opens the tab: the last results, or the start. */
   async open() {
     if (this.shown !== null) return;
     if (this.ready !== true) { // the key may have been added on another device meanwhile
       try {
         this.ready = await hasKey();
       } catch (e) {
-        return this.note(e.message);
+        if (!this.saved().length) return this.note(e.message);
       }
       if (this.shown !== null) return; // a link was pasted meanwhile
     }
-    if (!this.ready) return this.setup(false);
-    this.hint();
+    this.home();
   }
 
   setup(changing) {
+    this.atHome = false;
     keySetup(this.root, {
       changing,
+      back: changing || this.saved().length > 0,
       done: async (message) => {
         if (message) this.toast(message);
         this.ready = null;
@@ -244,12 +357,7 @@ export class YouTubeResults {
   }
 
   note(text, more = "") {
-    this.root.innerHTML = `<div class="yt-note">${esc(text)}${more}</div>`;
-  }
-  hint() {
-    this.shown = null;
-    this.list = [];
-    this.note("Type a song or singer, then tap Search. Or paste a YouTube link.", '<br><button type="button" class="yt-key" data-yt-key>Google key</button>');
+    this._show(`<div class="yt-note">${esc(text)}${more}</div>`);
   }
 
   /** Shows the one video of a pasted link. */
@@ -267,10 +375,8 @@ export class YouTubeResults {
     try {
       const v = await videoFromLink(id);
       if (turn !== this._turn) return;
-      this.list = [v];
-      this.root.innerHTML = `${this.warning}<div class="yt-list"><div class="yt-row" data-yt="0">${videoInfo(v)}${this.row(v, 0)}</div></div>` +
-        '<div class="yt-note small">A video may start with an ad.<br>Paste another link, or type a song name to search.</div>';
-      this.root.scrollTop = 0;
+      this._show(this._rows([v]) + '<div class="yt-note small">A video may start with an ad.<br>Paste another link, or type a song name to search.</div>');
+      this._stars();
     } catch (e) {
       if (turn !== this._turn) return;
       this.shown = null; // the same link can be tried again
@@ -287,9 +393,12 @@ export class YouTubeResults {
       this.shown = null;
       await this.open();
     }
-    if (this.ready === false && q) this.toast("Search by name needs a Google key. A pasted link works without it.");
+    if (!q) return this.home();
+    if (this.ready === false) {
+      this.toast("Search by name needs a Google key. A pasted link works without it.");
+      return this.setup(false);
+    }
     if (!this.ready) return;
-    if (!q) return this.hint();
     const turn = (this._turn = (this._turn || 0) + 1);
     this.shown = q;
     this.list = [];
@@ -297,16 +406,14 @@ export class YouTubeResults {
     try {
       const list = await searchYouTube(q);
       if (turn !== this._turn) return;
-      this.list = list;
       if (!list.length) return this.note(`No karaoke videos found for “${q}”.`);
-      this.root.innerHTML = `${this.warning}<div class="yt-list">${list.map((v, i) => `<div class="yt-row" data-yt="${i}">${videoInfo(v)}${this.row(v, i)}</div>`).join("")}</div>` +
-        '<div class="yt-note small">Results from YouTube. A video may start with an ad.<br><button type="button" class="yt-key" data-yt-key>Google key</button></div>';
-      this.root.scrollTop = 0;
+      this._show(`${this._rows(list)}<div class="yt-note small">Results from YouTube. A video may start with an ad.${KEY_BUTTON("Google key", true)}</div>`);
+      this._stars();
     } catch (e) {
       if (turn !== this._turn) return;
       this.shown = null; // the same words can be tried again
       if (e.code === "nokey") { this.ready = false; return this.setup(false); }
-      this.note(e.message, e.code === "badkey" || e.code === "disabled" ? '<br><button type="button" class="yt-key" data-yt-key>Google key</button>' : "");
+      this.note(e.message, e.code === "badkey" || e.code === "disabled" ? KEY_BUTTON("Google key", true) : "");
     }
   }
 }

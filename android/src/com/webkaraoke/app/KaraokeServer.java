@@ -119,6 +119,11 @@ public class KaraokeServer {
         return songDir;
     }
 
+    /** Karaoke screens that are open now, here or on a TV or computer. */
+    public int screenCount() {
+        return screens.size();
+    }
+
     public int remoteCount() {
         return remotes.size();
     }

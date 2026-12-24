@@ -85,9 +85,10 @@ the base songs. Run the pack tool again only when the base set changes.
 
 ## YouTube songs
 
-Open **Search songs → YouTube** (or the **YouTube** tab on the phone remote). There are two ways to add a song, and both
+Open **Search songs → YouTube** (or the **YouTube** tab on the phone remote). There are three ways to add a song, and all
 can be reserved like any other song:
 
+- **Share it** (Android phones with this app). In the YouTube app, open the song and tap **Share → Web Karaoke**. It shows up ready to reserve. If a TV or computer is the karaoke screen, the song opens in the remote instead.
 - **Paste a link.** In YouTube, open the song, tap **Share → Copy link**, and paste it in the box. No key and no daily limit.
 - **Search by name.** Type a song and tap **Search**. This needs a free Google key, made once:
 
@@ -98,6 +99,9 @@ can be reserved like any other song:
 The key stays on the device that runs the app (on a PC in `.web-karaoke-youtube-key` in your home folder, on Android in the
 app's private settings). It is never sent to the remotes or TV browsers. Don't put it in this repository.
 
+Songs you play are kept under **Your YouTube songs**, so a link is needed only once. Tap ★ to keep a song on top. Songs without
+a ★ make room for newer ones after 60. The list is kept on the karaoke screen and shown on every remote.
+
 Good to know:
 
 - Google allows about 100 searches a day for free.
@@ -106,6 +110,14 @@ Good to know:
 - Play YouTube songs on the main phone, or on the PC at `http://localhost:8080`. On a TV browser that opened the Wi-Fi address (`http://192.168…`) YouTube refuses many more videos.
 - Volume and tempo work. Key change, melody guide, lyrics design and score don't.
 - YouTube songs pause when the screen or app is hidden.
+
+## Reserved songs and top singers
+
+Open **Reserved songs** (or the **Queue** tab on the phone remote).
+
+- **Fair turns** (off at first): whoever sang longest ago is next, so one person with five songs doesn't make everyone wait. People are told apart by the name they typed on the remote, or by their phone if they typed none. Songs picked on the karaoke screen itself count as one singer. **⇧ Next** on the screen still puts a song first. With fair turns on, **1st Reserve** on a phone means "first of my own songs".
+- **The list survives a restart.** If the app closes or the phone restarts, the songs are back when the karaoke screen opens (for 12 hours). Press **▶ Start** to go on.
+- **🏆 Top singers** keeps the best score of each singer. Type your name on the remote to be on the list; without a name it says Guest. Only songs with a score count, so not YouTube songs.
 
 ## Controls (keyboard / TV remote)
 

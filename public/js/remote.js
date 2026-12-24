@@ -17,10 +17,13 @@ let listMode = "all"; // all | fav | recent
 const favs = new Set(JSON.parse(localStorage.getItem("wk-favs") || "[]"));
 const saveFavs = () => localStorage.setItem("wk-favs", JSON.stringify([...favs]));
 const singer = () => $("#singer").value.trim();
+// Tells phones apart for fair turns when nobody typed a name. Just a random word, made on this phone.
+let device = localStorage.getItem("wk-device");
+if (!device) localStorage.setItem("wk-device", (device = Math.random().toString(36).slice(2, 12)));
 
 // ------------------------------------------------------------ server
 async function send(cmd) {
-  if ((cmd.type === "reserve" || cmd.type === "playNow") && singer()) cmd.singer = singer();
+  if (cmd.type === "reserve" || cmd.type === "playNow") Object.assign(cmd, { device, singer: singer() });
   try {
     const r = await fetch("api/command", {
       method: "POST",
@@ -52,10 +55,12 @@ function connect() {
   es.addEventListener("error", () => $("#conn").classList.remove("on"));
   es.addEventListener("library", (e) => loadLibrary(JSON.parse(e.data).version).catch(() => {}));
   es.addEventListener("state", (e) => {
-    const before = String(state.history);
+    const { history, videos } = state;
     state = JSON.parse(e.data) || {};
     renderState();
-    if (listMode === "recent" && String(state.history) !== before) search();
+    const newVideos = JSON.stringify(videos) !== JSON.stringify(state.videos);
+    if (newVideos) ytResults.refresh();
+    if ((listMode === "recent" && String(state.history) !== String(history)) || (listMode === "fav" && newVideos)) search();
   });
 }
 
@@ -85,13 +90,20 @@ function renderState() {
   $("#outTempo").textContent = `${Math.round((state.tempo ?? 1) * 100)}%`;
   $("#outVol").textContent = Math.round((state.volume ?? 0.8) * 100);
   renderLyrics(state.lyrics);
+  $("#btnFair span").textContent = state.fair ? "On" : "Off";
+  $("#btnFair").setAttribute("aria-pressed", String(!!state.fair));
+  const top = state.top || [];
+  $("#topInfo").hidden = top.length > 0;
+  $("#topList").innerHTML = top
+    .map((s, i) => `<div class="item"><span class="num">${["🥇", "🥈", "🥉"][i] || i + 1}</span><div class="meta"><b>${esc(s.singer)}</b><span>${esc(s.title)}</span></div><b class="points">${Number(s.score) || 0}</b></div>`)
+    .join("");
   const q = state.queue || [];
   $("#qBadge").textContent = q.length || "";
   $("#queueInfo").hidden = q.length > 0;
   $("#queue").innerHTML = q
     .map(
       (s, i) => `<div class="item"><span class="num">${numLabel(s)}</span><div class="meta"><b>${esc(s.title)}</b><span>${s.singer ? `<i class="who-tag">🎤 ${esc(s.singer)}</i> ` : ""}${esc(s.artist)}</span></div>
-      <div class="acts"><button data-qa="top" data-i="${i}" aria-label="Move to top">⇧</button><button data-qa="del" data-i="${i}" aria-label="Remove">✕</button></div></div>`,
+      <div class="acts">${state.fair ? "" : `<button data-qa="top" data-i="${i}" aria-label="Move to top">⇧</button>`}<button data-qa="del" data-i="${i}" aria-label="Remove">✕</button></div></div>`,
     )
     .join("");
 }
@@ -135,13 +147,18 @@ function search() {
     const tokens = q.split(/\s+/);
     list = pool.filter((s) => tokens.every((t) => s[3].includes(t)));
   }
+  const words = q.split(/\s+/).filter(Boolean);
+  const videos = listMode !== "fav" ? [] : (state.videos || []).filter((v) => v.fav && words.every((t) => norm(`${v.title} ${v.by}`).includes(t)));
   const total = list.length;
   list = list.slice(0, MAX_RESULTS);
-  $("#results").innerHTML = list
+  $("#results").innerHTML = videos
+    .map((v) => `<div class="item" data-v="${esc(v.id)}"><span class="num">YT</span><div class="meta"><b><i class="star">★</i> ${esc(v.title)}</b><span>${esc(v.by)}</span></div><button class="plus" data-add title="Reserve">＋</button></div>`)
+    .join("") + list
     .map((s) => `<div class="item" data-n="${s[0]}"><span class="num">${pad(s[0])}</span><div class="meta"><b>${favs.has(s[0]) ? '<i class="star">★</i> ' : ""}${esc(s[1])}</b><span>${esc(s[2])}</span></div><button class="plus" data-add title="Reserve">＋</button></div>`)
     .join("");
   $("#resultsInfo").textContent = !songs.length
     ? "Waiting for the song list from the main screen…"
+    : videos.length ? ""
     : !pool.length
       ? listMode === "fav" ? "No favorites yet. Tap a song, then ☆ Add to favorites." : "No songs sung yet."
     : total > MAX_RESULTS
@@ -156,16 +173,18 @@ let sheetSong = null;
 function openSheet(n) {
   const s = byNumber.get(n);
   if (!s) return;
-  showSheet(s, pad(s[0]), s[1], s[2]);
-  $("#sheetFav").textContent = favs.has(s[0]) ? "★ Remove from favorites" : "☆ Add to favorites";
+  showSheet(s, pad(s[0]), s[1], s[2], favs.has(s[0]));
 }
+const isStar = (v) => (state.videos || []).some((x) => x.id === v.id && x.fav);
+const openVideo = (v) => showSheet(v, "YouTube", v.title, v.by, isStar(v));
 /** song: a library song, or a YouTube video ({ id, title, by }). */
-function showSheet(song, num, title, artist) {
+function showSheet(song, num, title, artist, fav) {
   sheetSong = song;
   $(".sheet-num").textContent = num;
   $(".sheet-title").textContent = title;
   $(".sheet-artist").textContent = artist;
-  $("#sheetFav").hidden = !Array.isArray(song); // favorites are for songs with a number
+  $("#sheetFav").textContent = fav ? "★ Remove from favorites" : "☆ Add to favorites";
+  $("#sheetPrio").textContent = state.fair ? "Reserve as my next song" : "1st Reserve";
   $("#sheet").hidden = false;
 }
 
@@ -174,7 +193,7 @@ async function reserve(what, priority) {
   const yt = typeof what === "object" ? what : null;
   const s = yt ? null : byNumber.get(what);
   if (await send({ type: "reserve", ...(yt ? { yt } : { number: what }), priority })) {
-    toast(`${priority ? "1st reserve" : "Reserved"}: ${yt ? yt.title : s ? s[1] : pad(what)}`);
+    toast(`${priority ? (state.fair ? "My next song" : "1st reserve") : "Reserved"}: ${yt ? yt.title : s ? s[1] : pad(what)}`);
   }
 }
 
@@ -185,6 +204,7 @@ function bindYouTube() {
     toast,
     focusSearch: () => $("#ytQ").focus(),
     row: () => '<button class="plus" data-add title="Reserve">＋</button>',
+    saved: () => state.videos || [],
   });
   $("#ytForm").addEventListener("submit", (e) => {
     e.preventDefault();
@@ -194,6 +214,7 @@ function bindYouTube() {
   selectOldLink($("#ytQ"));
   // A pasted link opens by itself. Typed words wait for the Search button.
   $("#ytQ").addEventListener("input", (e) => {
+    if (!e.target.value) return ytResults.home();
     if (!linkedVideo(e.target.value)?.id) return;
     e.target.blur();
     ytResults.search(e.target.value);
@@ -202,7 +223,7 @@ function bindYouTube() {
     const v = ytResults.list[Number(e.target.closest("[data-yt]")?.dataset.yt)];
     if (!v) return;
     if (e.target.closest("[data-add]")) reserve(v, false);
-    else showSheet(v, "YouTube", v.title, v.by);
+    else openVideo(v);
   });
   // "No songs match" → the same words on YouTube
   $("#resultsInfo").addEventListener("click", (e) => {
@@ -212,6 +233,13 @@ function bindYouTube() {
     ytResults.search($("#ytQ").value);
   });
 }
+
+/** A YouTube link shared to the Android app (or in the address: #link=…): shows it, ready to reserve. */
+window.onSharedLink = (text) => {
+  $("#ytQ").value = text;
+  openTab("youtube");
+  ytResults.search(text);
+};
 
 function openTab(name) {
   document.querySelectorAll("#tabs button").forEach((x) => x.classList.toggle("on", x.dataset.tab === name));
@@ -242,19 +270,20 @@ function bind() {
   $("#q").addEventListener("input", () => {
     clearTimeout(bind.t);
     if (linkedVideo($("#q").value)?.id) { // a YouTube link pasted in the song search
-      $("#ytQ").value = $("#q").value.trim();
+      const link = $("#q").value.trim();
       $("#q").value = "";
       search();
-      openTab("youtube");
-      ytResults.search($("#ytQ").value);
-      return;
+      return window.onSharedLink(link);
     }
     bind.t = setTimeout(search, 120);
   });
   $("#results").addEventListener("click", (e) => {
     const it = e.target.closest(".item");
     if (!it) return;
-    if (e.target.closest("[data-add]")) reserve(Number(it.dataset.n), false); // ＋ reserves
+    if (it.dataset.v) {
+      const v = (state.videos || []).find((x) => x.id === it.dataset.v);
+      if (v) e.target.closest("[data-add]") ? reserve(v, false) : openVideo(v);
+    } else if (e.target.closest("[data-add]")) reserve(Number(it.dataset.n), false); // ＋ reserves
     else openSheet(Number(it.dataset.n)); // the rest of the row shows the options
   });
   $("#sheet").addEventListener("click", (e) => {
@@ -263,7 +292,10 @@ function bind() {
     if (!b || !sheetSong) return;
     const yt = Array.isArray(sheetSong) ? null : sheetSong;
     const n = yt || sheetSong[0];
-    if (b.dataset.s === "fav") {
+    if (b.dataset.s === "fav" && yt) {
+      const on = !isStar(yt); // kept on the main screen, for everyone
+      send({ type: "star", yt, value: on }).then((ok) => ok && toast(on ? "★ Added to favorites" : "Removed from favorites"));
+    } else if (b.dataset.s === "fav") {
       if (favs.has(n)) favs.delete(n); else favs.add(n);
       saveFavs();
       toast(favs.has(n) ? `★ Added to favorites` : "Removed from favorites");
@@ -272,9 +304,19 @@ function bind() {
     else reserve(n, b.dataset.s === "prio");
     $("#sheet").hidden = true;
   });
+  $("#btnFair").addEventListener("click", () => send({ type: "fair", value: !state.fair }));
+  $("#queueMode").addEventListener("click", (e) => {
+    const b = e.target.closest("button");
+    if (!b) return;
+    $("#queueMode").querySelectorAll("button").forEach((x) => x.classList.toggle("on", x === b));
+    $("#queuePage").hidden = b.dataset.v !== "queue";
+    $("#topPage").hidden = b.dataset.v !== "top";
+  });
   $("#queue").addEventListener("click", (e) => {
     const b = e.target.closest("[data-qa]");
-    if (b) send({ type: "queue", action: b.dataset.qa, index: Number(b.dataset.i) });
+    if (!b) return;
+    const s = state.queue[b.dataset.i];
+    send({ type: "queue", action: b.dataset.qa, index: Number(b.dataset.i), title: s.title, singer: s.singer });
   });
   bindYouTube();
   document.querySelectorAll("#tabs button").forEach((b) => b.addEventListener("click", () => openTab(b.dataset.tab)));
@@ -313,3 +355,8 @@ function bind() {
 bind();
 search();
 connect();
+const shared = /^#link=(.+)/.exec(location.hash);
+if (shared) {
+  history.replaceState(null, "", location.pathname);
+  window.onSharedLink(decodeURIComponent(shared[1]));
+}

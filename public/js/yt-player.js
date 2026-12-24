@@ -125,6 +125,7 @@ export class YouTubePlayer {
   resume() { this.state = -1; this.blocked = false; this.player?.playVideo?.(); }
   /** Loading and ads count as playing. */
   get paused() { return this.blocked || this.state === PAUSED || this.state === CUED; }
+  get playing() { return this.active && this.state === PLAYING; }
   get time() { return this.player?.getCurrentTime?.() || 0; }
   set time(t) { this.player?.seekTo?.(t, true); }
   get duration() { return this.player?.getDuration?.() || 0; }
