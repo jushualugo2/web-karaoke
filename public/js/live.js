@@ -35,10 +35,10 @@ export class SongClock {
   }
 }
 
-/** Keeps the phone's screen on. The proper way needs https; over Wi-Fi a playing video does the same. */
+/** Keeps the phone's screen on. The proper way needs https; over Wi-Fi a playing video does the same. Nobody sees it. */
 class StayAwake {
-  constructor(video) {
-    this.video = video;
+  constructor(root) {
+    this.root = root;
     this.wanted = false;
     document.addEventListener("visibilitychange", () => this.wanted && !document.hidden && this.start());
   }
@@ -50,37 +50,36 @@ class StayAwake {
       else lock.release();
       return;
     } catch { /* not allowed here */ }
-    const v = this.video;
-    if (!v.srcObject) {
+    if (!this.wanted) return;
+    // Made only when needed: Android's browser view fills an idle video with a big play button.
+    if (!this.video) {
       const c = document.createElement("canvas");
       if (!c.captureStream) return;
-      c.width = 36;
-      c.height = 64;
+      c.width = c.height = 16;
       const g = c.getContext("2d");
-      let hue = 230;
-      const draw = () => {
-        const f = g.createLinearGradient(0, 0, 36, 64);
-        f.addColorStop(0, `hsl(${hue}, 60%, 22%)`);
-        f.addColorStop(1, `hsl(${hue + 70}, 60%, 14%)`);
-        g.fillStyle = f;
-        g.fillRect(0, 0, 36, 64);
-        hue = (hue + 1) % 360;
+      let n = 0;
+      this.draw = () => {
+        g.fillStyle = n++ % 2 ? "#000" : "#111";
+        g.fillRect(0, 0, 16, 16);
       };
-      draw();
-      this.draw = draw;
+      this.draw();
+      const v = (this.video = document.createElement("video"));
       v.muted = true;
+      v.setAttribute("playsinline", "");
+      v.setAttribute("aria-hidden", "true");
       v.srcObject = c.captureStream();
+      this.root.prepend(v);
     }
     clearInterval(this.timer);
     this.timer = setInterval(this.draw, 1000);
-    v.play().catch(() => {});
+    this.video.play().catch(() => {});
   }
   stop() {
     this.wanted = false;
     this.lock?.release();
     this.lock = null;
     clearInterval(this.timer);
-    this.video.pause();
+    this.video?.pause();
   }
 }
 
@@ -92,7 +91,7 @@ export class LiveView {
     this.root = root;
     this.text = root.querySelector("#lvText");
     this.bar = root.querySelector("#lvBar i");
-    this.awake = new StayAwake(root.querySelector("video"));
+    this.awake = new StayAwake(root);
     this.clock = new SongClock();
     this.song = {}; // what the karaoke screen plays: { id, title, …, lines }
     this.lines = [];

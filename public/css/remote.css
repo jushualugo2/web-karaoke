@@ -1,12 +1,19 @@
-:root { --bg: #070a14; --card: #121a36; --line: rgba(255,255,255,.08); --text: #eef1fb; --muted: #8f99b8; --accent: #ff4f9a; --accent-2: #3ec7ff; }
+:root { --bg: #070a14; --card: #121a36; --line: rgba(255,255,255,.08); --text: #eef1fb; --muted: #9ca6c6; --accent: #ff4f9a; --accent-2: #3ec7ff; }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
-html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font: 16px/1.4 system-ui, "Segoe UI", Roboto, Arial, sans-serif; }
+html { background: var(--bg); }
+html, body { margin: 0; height: 100%; color: var(--text); font: 16px/1.4 system-ui, "Segoe UI", Roboto, Arial, sans-serif; }
 body { display: flex; flex-direction: column; }
 button, input, select { font: inherit; color: inherit; }
 button { touch-action: manipulation; transition: transform .15s cubic-bezier(.3,1.6,.5,1), background .15s; }
 button { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 12px; cursor: pointer; }
 button:active { transform: scale(.97); }
 [hidden] { display: none !important; }
+
+/* A slow moving gradient behind everything. Only its place changes, which costs a phone next to nothing. */
+#bg { position: fixed; inset: 0; overflow: hidden; z-index: -1; }
+#bg i { position: absolute; left: 0; top: 0; width: 300%; height: 100%; opacity: .5; transition: opacity .4s; background: linear-gradient(125deg, #1f3f94, #5a1f8f 22%, #a02068 42%, #4a22a0 60%, #14609a 80%, #6a1f8a); animation: flow 16s ease-in-out infinite alternate; will-change: transform; }
+body.live #bg i { opacity: .8; }
+@keyframes flow { to { transform: translateX(-66.66%); } }
 
 #top { display: flex; align-items: center; gap: 10px; padding: calc(10px + env(safe-area-inset-top)) 12px 10px; background: linear-gradient(110deg, #4a1a6e, #8a1f63, #1f4a8a, #4a1a6e); background-size: 300% 100%; box-shadow: 0 4px 20px rgba(0,0,0,.4); }
 #top.playing { animation: drift 14s linear infinite; }
@@ -33,7 +40,7 @@ button:active { transform: scale(.97); }
 
 main { flex: 1; overflow: hidden; display: flex; flex-direction: column; }
 .tab { flex: 1; overflow-y: auto; display: flex; flex-direction: column; }
-.searchbar { position: sticky; top: 0; padding: 10px 12px; background: var(--bg); z-index: 2; }
+.searchbar { position: sticky; top: 0; padding: 10px 12px; background: rgba(13,12,34,.92); z-index: 2; }
 #q, #ytQ { width: 100%; padding: 13px 16px; border-radius: 14px; border: 1px solid var(--line); background: var(--card); font-size: 17px; }
 .list .item { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-bottom: 1px solid var(--line); }
 .list .item:active { background: rgba(255,255,255,.05); }
@@ -92,8 +99,8 @@ main { flex: 1; overflow: hidden; display: flex; flex-direction: column; }
 
 /* Live lyrics: the words of the song on the karaoke screen */
 body.live main, body.live #tabs, body.live #btnInterlude { display: none !important; }
-#live { --lv-size: calc(min(7.6vw, 9vh) * var(--lv-scale, 1)); position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden; background: linear-gradient(160deg, #131a45, #2a1240 60%, #0a1028); }
-#live video { position: absolute; left: 0; top: 0; width: 100%; height: 100%; object-fit: fill; opacity: .5; pointer-events: none; }
+#live { --lv-size: calc(min(7.6vw, 9vh) * var(--lv-scale, 1)); position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
+#live video { position: absolute; left: 0; top: 0; width: 100%; height: 100%; opacity: 0; pointer-events: none; } /* only keeps the screen on */
 #lvBar { position: relative; height: 4px; flex: none; background: rgba(255,255,255,.12); }
 #lvBar i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, var(--accent), #ffd34d); }
 #lvText { position: relative; flex: 1; min-height: 0; overflow-x: hidden; overflow-y: auto; text-align: center; padding: 14px 14px 45vh; font-family: var(--ly-font); font-weight: 800; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; }
