@@ -201,13 +201,15 @@ body:not(.dock-hidden) #lyrics.pos-bottom { bottom: max(calc(9vh + 70px), calc(v
 .ne-song.missing { color: #ff8a8a; }
 
 #toast {
-  position: absolute; left: 50%; top: 9vh; transform: translateX(-50%) translateY(-20px); opacity: 0;
+  position: fixed; z-index: 25; left: 50%; top: 9vh; transform: translateX(-50%) translateY(-20px); opacity: 0;
   background: rgba(5,8,20,.92); border: 1px solid rgba(62,199,255,.45); box-shadow: 0 8px 30px rgba(0,0,0,.45), 0 0 22px rgba(62,199,255,.18);
   padding: 11px 22px; border-radius: 999px; font-weight: 600; font-size: clamp(14px, 2.2vh, 24px); transition: transform .35s cubic-bezier(.3,1.7,.5,1), opacity .2s; pointer-events: none;
   max-width: 80vw; text-align: center;
 }
 #toast.show { opacity: 1; transform: translateX(-50%); }
 #toast.error { border-color: #ff5f5f; border-radius: 20px; }
+/* Over the control bar when the top is taken: by a panel, or by YouTube's player */
+body.panel-open #toast, body.yt #toast { top: auto; bottom: calc(6px + env(safe-area-inset-bottom, 0px)); width: max-content; max-width: 94vw; }
 
 /* ============ DOCK ============ */
 #dock {
@@ -267,7 +269,20 @@ body.dock-hidden #dock { opacity: 0; transform: translateX(-50%) translateY(30px
 @keyframes slidein { from { opacity: 0; transform: translateX(20px); } }
 .panel header { display: flex; align-items: center; gap: 10px; padding: 12px 16px; border-bottom: 1px solid var(--line); flex-wrap: wrap; background: linear-gradient(100deg, rgba(255,79,154,.22), rgba(120,70,255,.16) 50%, rgba(62,199,255,.12)); }
 .panel h2 { margin: 0 6px 0 0; font-family: "Baloo 2", system-ui, sans-serif; font-size: 22px; line-height: 1.2; }
-.panel header input[type="search"] { flex: 1; min-width: 180px; }
+.panel header .searchrow { flex: 1 1 100%; display: flex; gap: 8px; min-width: 0; }
+.panel header input[type="search"] { flex: 1; min-width: 0; }
+#songsMine { flex: 1; display: flex; flex-direction: column; }
+#songCount { font-size: 13px; white-space: nowrap; }
+#ytResults { flex: 1; overflow-y: auto; -webkit-overflow-scrolling: touch; }
+#ytResults .row-btns { flex: 1 1 100%; justify-content: flex-end; }
+#ytResults .row-btns button { padding: 6px 14px; }
+.yt-try { margin-top: 14px; }
+/* Short screens: a slim top, so the list keeps its room */
+@media (max-height: 500px) {
+  #panel-songs header { padding: 6px 10px; gap: 6px; }
+  #panel-songs header .tabs button, #panel-songs header .close { padding: 3px 10px; font-size: 14px; }
+  #panel-songs header input, #panel-songs header .primary { padding: 5px 10px; font-size: 15px; }
+}
 .panel .close { margin-left: auto; background: transparent; border: 0; font-size: 18px; }
 .list-help { padding: 6px 16px; font-size: 13px; border-bottom: 1px solid var(--line); }
 .empty { padding: 40px 24px; text-align: center; color: var(--muted); }
@@ -275,6 +290,7 @@ body.dock-hidden #dock { opacity: 0; transform: translateX(-50%) translateY(30px
 /* virtual list */
 .vlist { flex: 1; overflow-y: auto; position: relative; }
 .vlist-spacer { position: relative; }
+.vlist.none { flex: 0 0 auto; }
 .vrow {
   position: absolute; left: 0; right: 0; height: 56px; display: flex; align-items: center; gap: 12px; padding: 0 12px 0 16px;
   border-bottom: 1px solid rgba(255,255,255,.04); cursor: pointer;
@@ -345,10 +361,11 @@ body.dock-hidden #dock { opacity: 0; transform: translateX(-50%) translateY(30px
 .lyric-preview .lyric-line { font-size: clamp(16px, calc(var(--ly-size-n, 6) * 4px), 38px); min-height: 0; padding: 0 !important; white-space: pre; }
 
 /* ============ SETUP / BUSY ============ */
-#setup { position: fixed; inset: 0; z-index: 50; display: grid; place-items: center; background: rgba(4,6,14,.82); backdrop-filter: blur(6px); padding: 20px; }
+#setup { position: fixed; inset: 0; z-index: 50; display: grid; grid-template-columns: minmax(0, 1fr); place-items: center; overflow-y: auto; background: rgba(4,6,14,.82); backdrop-filter: blur(6px); padding: 20px; }
 .setup-card { background: var(--panel); border: 1px solid var(--line); border-radius: 22px; padding: 32px; max-width: 620px; width: 100%; text-align: center; }
 .setup-card .logo { font-size: 44px; margin-bottom: 8px; }
 .setup-card pre { text-align: left; background: #0a1028; border-radius: 12px; padding: 14px 18px; font-size: 13px; color: #c9d2f0; overflow-x: auto; }
+@media (max-width: 520px) { #setup { padding: 10px; } .setup-card { padding: 22px 16px; } .setup-card pre { padding: 12px; font-size: 11px; } }
 .setup-actions { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; margin: 18px 0 6px; }
 .setup-actions button, .setup-actions .button { font-size: 18px; padding: 12px 22px; }
 
@@ -458,6 +475,53 @@ body.dock-hidden .panel { bottom: 16px; }
 }
 @media (max-width: 899px) and (orientation: portrait), (max-width: 469px) {
   body.panel-open #interlude { top: calc(52vh + 22px); transform: translateX(-50%); animation: none; }
+}
+
+/* ---- YouTube songs ----
+   YouTube's rules: nothing may cover its player. So the player gets its own space, between the
+   song's name on top and the control bar below, and beside or under an open panel. */
+#ytBox { position: absolute; display: none; top: 44px; left: 0; right: 0; bottom: 0; background: #000; }
+#ytBox iframe { display: block; width: 100%; height: 100%; border: 0; }
+body.yt #ytBox { display: block; bottom: var(--yt-foot); }
+body.yt #bg > *, body.yt #shade, body.yt #countdown, body.yt #interlude { visibility: hidden; }
+body.yt #hud { height: 44px; padding-top: 0; padding-bottom: 0; align-items: center; }
+body.yt #hudNow { flex: 1 1 0; }
+body.yt #hudRight { flex-wrap: nowrap; min-width: 0; max-width: 55%; }
+body.yt #hudRight .chip { flex: none; }
+body.yt #hudRight #hudQueue { flex: 0 1 auto; }
+body.yt.typing-number #ytBox { top: 120px; }
+body.yt #numberEntry { top: 0; bottom: auto; height: 116px; padding: 6px 20px; }
+body.yt .ne-label { display: none; }
+body.yt .ne-digits { font-size: 52px; }
+body.yt .ne-song { font-size: 17px; }
+@media (min-width: 900px), (orientation: landscape) and (min-width: 470px) {
+  body.yt.panel-open #ytBox { right: var(--stage-right); }
+}
+/* Tall screens: the player goes under the panel, and is never less than 200 px high (YouTube's minimum) */
+body.yt { --yt-foot: calc(var(--dock-top, 0px) + 6px); }
+body.yt.dock-hidden { --yt-foot: 54px; }
+@media (max-width: 899px) and (orientation: portrait), (max-width: 469px) {
+  body.yt { --yt-panel: min(52vh, calc(100vh - 222px - var(--yt-foot))); }
+  body.yt.panel-open .panel { height: var(--yt-panel); }
+  body.yt.panel-open #ytBox { top: calc(var(--yt-panel) + 14px); }
+}
+/* No room for all three: the control bar steps aside while the panel is open */
+@media (orientation: portrait) and (max-height: 600px) {
+  body.yt.panel-open { --yt-foot: 6px; }
+  body.yt.panel-open #dock, body.yt.panel-open #dockHandle { visibility: hidden; }
+}
+/* Phones on their side: every bit of height for the video; its name is in the queue and on the remote */
+@media (orientation: landscape) and (max-height: 500px) {
+  body.yt #hud { display: none; }
+  body.yt #ytBox { top: 0; }
+}
+/* A long screen leaves room beside the video: the small "show controls" button goes there */
+@media (orientation: landscape) and (max-height: 500px) and (min-aspect-ratio: 19/10) {
+  body.yt.dock-hidden { --yt-foot: 4px; }
+  body.yt.dock-hidden #ytBox { left: 44px; right: 44px; }
+  body.yt.dock-hidden.panel-open #ytBox { right: var(--stage-right); }
+  body.yt #dockHandle { right: 3px; padding: 9px 11px; }
+  body.yt #dockHandle span { display: none; }
 }
 
 /* Score card after a song */

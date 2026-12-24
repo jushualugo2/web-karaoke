@@ -10,6 +10,9 @@ import {
   scanHandle, scanFileList, scanServer, buildCatalogue, isVideo, rememberHandle, kvGet, kvSet, loadServerPack, loadLocalPack,
 } from "./library.js";
 
+import { YouTubeResults, cleanVideo } from "./youtube.js";
+import { byAddress } from "./yt-player.js";
+
 const $ = (s, root = document) => root.querySelector(s);
 const $$ = (s, root = document) => [...root.querySelectorAll(s)];
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -62,7 +65,7 @@ const saveSettings = () => localStorage.setItem("wk-settings", JSON.stringify(se
 saveSettings(); // keep one-time setting changes above
 
 // ================================================================ state
-const engine = new Engine($("#songVideo"));
+const engine = new Engine($("#songVideo"), $("#ytBox"));
 engine.melody = settings.melodyGuide;
 if (new URLSearchParams(location.search).has("debug")) window.wk = { engine, get bg() { return bg; }, get lyrics() { return lyricsView; } }; // for testing from the console
 const bg = new Background();
@@ -650,7 +653,9 @@ function runSearch() {
   $("#songCount").textContent = `${results.length.toLocaleString()} song${results.length === 1 ? "" : "s"}`;
   const empty = $("#songEmpty");
   empty.hidden = results.length > 0;
+  listEl.classList.toggle("none", !results.length);
   empty.textContent = catalogue.length ? "No songs match your search." : "No songs found. Put .kar, .mid or .mp3 files in the songs/ folder.";
+  if (catalogue.length && /[^\d\s]/.test(q)) empty.insertAdjacentHTML("beforeend", '<br><button type="button" class="yt-try">Search YouTube</button>');
   renderRows(true);
 }
 
@@ -687,13 +692,69 @@ function moveSel(delta) {
   renderRows(true);
 }
 
+// ---------------------------------------------------------------- YouTube tab
+let songTab = "mine"; // mine | youtube
+const ytResults = new YouTubeResults($("#ytResults"), {
+  toast,
+  focusSearch: () => $("#search").focus(),
+  warning: byAddress ? "YouTube blocks many videos on this device. More of them play on the main phone or computer." : "",
+  row: () => `<div class="row-btns"><button class="res" data-do="reserve" title="Reserve">RES</button>` +
+    `<button data-do="prio" title="1st Reserve: before the others">1ST RES</button><button data-do="now" title="Play now">▶</button></div>`,
+});
+
+/** A YouTube video as a song for the queue. */
+const youtubeSong = (v) => ({ kind: "youtube", video: v.id, number: null, title: v.title, artist: v.by, entry: null });
+
+function setSongTab(tab) {
+  songTab = tab;
+  const yt = tab === "youtube";
+  $$("[data-song-tab]").forEach((b) => b.setAttribute("aria-selected", String(b.dataset.songTab === tab)));
+  $("#songsMine").hidden = yt;
+  $("#ytResults").hidden = $("#ytSearch").hidden = !yt;
+  $("#songCount").hidden = yt;
+  $("#search").placeholder = yt ? "Song or singer on YouTube…" : "Search number, title or artist…";
+  if (!yt) return runSearch();
+  const q = $("#search").value.trim();
+  if (/[^\d\s]/.test(q)) ytResults.search(q); // already typed: look for it (but a song number means nothing there)
+  else ytResults.open();
+}
+
+function bindYouTube() {
+  $$("[data-song-tab]").forEach((b) => b.addEventListener("click", () => setSongTab(b.dataset.songTab)));
+  $("#ytSearch").addEventListener("click", () => ytResults.search($("#search").value));
+  $("#ytResults").addEventListener("click", (e) => {
+    const act = e.target.closest("[data-do]")?.dataset.do;
+    const v = act && ytResults.list[Number(e.target.closest("[data-yt]").dataset.yt)];
+    if (!v) return;
+    if (act === "now") playNow(youtubeSong(v));
+    else reserve(youtubeSong(v), act === "prio");
+  });
+  $("#songEmpty").addEventListener("click", (e) => { if (e.target.closest("button")) setSongTab("youtube"); });
+
+  const sync = () => { updateHud(); publishState(); };
+  engine.yt.onChange = sync; // paused or started again inside the video itself
+  engine.yt.onBlocked = () => toast("Press ▶ to start the video.", true); // this browser wants a tap before any sound
+  engine.yt.onError = (e) => songFailed(e, playToken);
+}
+
 function bindSongList() {
   let t;
   $("#search").addEventListener("input", () => {
+    if (songTab === "youtube") return; // only when asked: Google allows about 100 searches a day
     clearTimeout(t);
     t = setTimeout(runSearch, 90);
   });
   $("#search").addEventListener("keydown", (e) => {
+    if (songTab === "youtube") {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        ytResults.search(e.target.value);
+      } else if (e.key === "ArrowDown") {
+        e.preventDefault();
+        $("#ytResults button, #ytResults input")?.focus();
+      }
+      return;
+    }
     if (e.key === "ArrowDown") {
       e.preventDefault();
       listEl.focus();
@@ -739,8 +800,10 @@ function bindSongList() {
 
 // ================================================================ queue
 function songLabel(s) {
-  return s.number != null ? `${pad(s.number)} ${s.title}` : s.title;
+  return s.number != null ? `${pad(s.number)} ${s.title}` : shortTitle(s);
 }
+/** YouTube titles can be very long: enough of it to know the song. */
+const shortTitle = (s) => (s.title.length > 50 ? `${s.title.slice(0, 48).trim()}…` : s.title);
 
 /** A queue entry: the song plus who reserved it (an object per reservation, so the same song can wait twice). */
 function forSinger(song, singer) {
@@ -754,7 +817,7 @@ function reserve(song, priority = false, singer = "") {
   if (priority) queue.unshift(song);
   else queue.push(song);
   preload(song);
-  toast(`${priority ? "1st reserve" : "Reserved"}: ${songLabel(song)}${song.artist ? ` – ${song.artist}` : ""}${song.singer ? ` (🎤 ${song.singer})` : ""}`);
+  toast(`${priority ? "1st reserve" : "Reserved"}: ${songLabel(song)}${song.artist && song.kind !== "youtube" ? ` – ${song.artist}` : ""}${song.singer ? ` (🎤 ${song.singer})` : ""}`);
   renderQueue();
   if (!now) playNext();
 }
@@ -776,7 +839,7 @@ function renderQueue() {
   ol.innerHTML = queue
     .map(
       (s, i) =>
-        `<li data-i="${i}"><span class="pos">${i + 1}</span><span class="num">${s.number != null ? pad(s.number) : "—"}</span>` +
+        `<li data-i="${i}"><span class="pos">${i + 1}</span><span class="num">${s.number != null ? pad(s.number) : s.kind === "youtube" ? "YT" : "—"}</span>` +
         `<div class="meta"><div class="t">${esc(s.title)}</div><div class="a">${s.singer ? `<span class="singer">🎤 ${esc(s.singer)}</span> ` : ""}${esc(s.artist)}</div></div>` +
         `<div class="row-btns"><button data-q="play" title="Play now">▶</button><button data-q="top" title="Sing this next">⇧ Next</button><button data-q="del" title="Remove">✕</button></div></li>`,
     )
@@ -837,11 +900,18 @@ function stopAll() {
   lyricsView.load([]);
   $("#titleCard").hidden = true;
   $("#songVideo").classList.remove("on");
+  document.body.classList.remove("yt");
   bg.setPaused(false);
   if (mediaUrl) URL.revokeObjectURL(mediaUrl), (mediaUrl = null);
   updateIdle();
   updateHud();
   publishState();
+}
+
+function songFailed(e, token) {
+  if (token !== playToken || !now) return;
+  toast(`Could not play ${shortTitle(now.song)}: ${e.message}`, true);
+  setTimeout(() => token === playToken && playNext(), 2500);
 }
 
 async function startSong(song) {
@@ -859,11 +929,20 @@ async function startSong(song) {
   }
   now = { song, lyrics: null };
   addHistory(song);
+  $("#titleCard").hidden = true;
+  const isYt = song.kind === "youtube";
+  document.body.classList.toggle("yt", isYt); // makes room: nothing may cover YouTube's player
   updateIdle();
   updateHud();
   publishState();
 
   try {
+    if (isYt) {
+      bg.setPaused(true);
+      if (song.singer) toast(`🎤 ${song.singer} – ${shortTitle(song)}`);
+      await engine.playYouTube(song.video);
+      return;
+    }
     // Files on the server stream by URL; only MIDI needs the whole file up front.
     const stream = song.kind !== "midi" && song.entry.url;
     const pre = song.entry._pre;
@@ -873,6 +952,7 @@ async function startSong(song) {
     let lyr = { lines: [] };
 
     if (song.kind === "midi") {
+      bg.setPaused(false); // the song before may have been a video
       if (!engine.hasSoundfont && soundfontLoading) {
         // Still downloading (large soundfonts take a while over Wi-Fi): wait instead of complaining.
         toast("Loading the soundfont… the song starts when it's ready.");
@@ -922,9 +1002,7 @@ async function startSong(song) {
     publishState();
   } catch (e) {
     console.error(e);
-    if (token !== playToken) return;
-    toast(`Could not play ${song.title}: ${e.message}`, true);
-    setTimeout(() => token === playToken && playNext(), 1500);
+    songFailed(e, token);
   }
 }
 
@@ -1147,7 +1225,7 @@ function setVolume(v) {
 
 function updateHud() {
   const s = now?.song;
-  $("#hudNow").innerHTML = s ? `<b>${s.number != null ? pad(s.number) : "▶"}</b> ${esc(s.title)}${s.artist ? ` · ${esc(s.artist)}` : ""}` : "";
+  $("#hudNow").innerHTML = s ? `<b>${s.number != null ? pad(s.number) : "▶"}</b> ${s.kind === "youtube" && s.singer ? `🎤 ${esc(s.singer)} – ` : ""}${esc(s.title)}${s.artist ? ` · ${esc(s.artist)}` : ""}` : "";
   const key = $("#hudKey");
   key.hidden = engine.key === 0;
   key.textContent = `Key ${engine.key > 0 ? "+" : ""}${engine.key}`;
@@ -1181,6 +1259,7 @@ function typeDigit(d) {
 function showDigits() {
   const box = $("#numberEntry");
   clearTimeout(digitTimer);
+  document.body.classList.toggle("typing-number", !!digits);
   if (!digits) {
     box.hidden = true;
     return;
@@ -1386,8 +1465,9 @@ new ResizeObserver(([e]) => {
 
 function bindDock() {
   // Tell the CSS how far up the control bar reaches, so bottom lyrics stay above it.
+  // (offsetTop: its place when shown, also while it is slid away)
   const dockEl = $("#dock");
-  const setDockTop = () => document.documentElement.style.setProperty("--dock-top", `${Math.max(0, innerHeight - dockEl.getBoundingClientRect().top)}px`);
+  const setDockTop = () => document.documentElement.style.setProperty("--dock-top", `${Math.max(0, innerHeight - dockEl.offsetTop)}px`);
   new ResizeObserver(setDockTop).observe(dockEl);
   addEventListener("resize", setDockTop);
   $("#dock").addEventListener("click", (e) => {
@@ -1447,7 +1527,7 @@ function publishState() {
   clearTimeout(stateTimer);
   stateTimer = setTimeout(() => {
     const s = now?.song;
-    const lite = (x) => ({ number: x.number, title: x.title, artist: x.artist, singer: x.singer || "" });
+    const lite = (x) => ({ number: x.number, title: x.title, artist: x.artist, singer: x.singer || "", yt: x.kind === "youtube" || undefined });
     fetch("api/state", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -1486,7 +1566,8 @@ function publishLibrary() {
 }
 
 function handleCommand(c) {
-  const song = c.number != null ? byNumber.get(Number(c.number)) : null;
+  const video = cleanVideo(c.yt);
+  const song = video ? youtubeSong(video) : c.number != null ? byNumber.get(Number(c.number)) : null;
   switch (c.type) {
     case "reserve":
       if (song) reserve(song, !!c.priority, c.singer);
@@ -1596,6 +1677,7 @@ function connectRemote() {
 function boot() {
   bindSettings();
   bindSongList();
+  bindYouTube();
   bindQueue();
   bindInterlude();
   bindDock();

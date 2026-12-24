@@ -2,7 +2,7 @@
 
 A browser karaoke player. It plays your own
 `.kar` / `.mid` songs through an `.sf2` soundfont, and `.mp3` / video songs with `.lrc` lyrics.
-It runs fully offline on your own computer.
+It runs fully offline on your own computer. YouTube search is optional and needs internet.
 
 ## Start
 
@@ -83,6 +83,27 @@ Android app (on a PC server: `node server.js <song folder> <additional folder>`)
 additional song numbered like a base song replaces it; songs without a number are numbered after
 the base songs. Run the pack tool again only when the base set changes.
 
+## YouTube songs
+
+Open **Search songs → YouTube** (or the **YouTube** tab on the phone remote), type a song and tap **Search**. A result can be
+reserved like any other song. Search needs a free Google key, made once:
+
+1. Open [YouTube Data API v3](https://console.cloud.google.com/apis/library/youtube.googleapis.com), sign in, make a project (any name) and tap **Enable**.
+2. Open [Credentials](https://console.cloud.google.com/apis/credentials) → **Create credentials** → **API key**. Limit it to **YouTube Data API v3** if asked.
+3. Paste the key in the YouTube tab.
+
+The key stays on the device that runs the app (on a PC in `.web-karaoke-youtube-key` in your home folder, on Android in the
+app's private settings). It is never sent to the remotes or TV browsers. Don't put it in this repository.
+
+Good to know:
+
+- Google allows about 100 searches a day for free.
+- **Ads:** videos play in YouTube's own player, so some may start with an ad. The app doesn't block ads or download videos, because YouTube's rules forbid both.
+- Some owners don't allow their videos in other apps. Those say so and the next song starts.
+- Play YouTube songs on the main phone, or on the PC at `http://localhost:8080`. On a TV browser that opened the Wi-Fi address (`http://192.168…`) YouTube refuses many more videos.
+- Volume and tempo work. Key change, melody guide, lyrics design and score don't.
+- YouTube songs pause when the screen or app is hidden.
+
 ## Controls (keyboard / TV remote)
 
 | Key | Action |
@@ -101,4 +122,5 @@ the base songs. Run the pack tool again only when the base set changes.
 
 - **No built-in songs.** Songs come only from your own folder. The app does not download the Android app's prebuilt song pack.
 - **Key change works on MIDI/KAR songs only.** Tempo works on all songs.
+- **Android bridge:** while the karaoke screen is open (it can hold YouTube's player), the app refuses every `Android.*` call except full screen and the two lock checks. New bridge methods need the same `controlPage` check.
 - **Development:** `npm run build` re-bundles the synthesizer ([spessasynth_lib](https://github.com/spessasus/spessasynth_lib), Apache-2.0) into `public/vendor`.

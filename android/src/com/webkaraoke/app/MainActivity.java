@@ -93,6 +93,16 @@ public class MainActivity extends Activity {
         web.setFocusableInTouchMode(true);
         web.addJavascriptInterface(new Bridge(), "Android");
         web.setWebViewClient(new WebViewClient() {
+            /** Called before a page gets its content, so controlPage is right before its scripts run. */
+            @Override
+            public android.webkit.WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
+                if (request.isForMainFrame()) {
+                    Uri u = request.getUrl();
+                    controlPage = "file".equals(u.getScheme()) || "/phone.html".equals(u.getPath()); // file: the password page
+                }
+                return null;
+            }
+
             /** Low-memory phones may kill the page's process; without this the whole app would crash. */
             @Override
             public boolean onRenderProcessGone(WebView view, android.webkit.RenderProcessGoneDetail detail) {
@@ -108,6 +118,8 @@ public class MainActivity extends Activity {
             @Override
             public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
                 Uri u = request.getUrl();
+                // Pages inside the page (the YouTube player) load where they are.
+                if (!request.isForMainFrame() && ("https".equals(u.getScheme()) || "http".equals(u.getScheme()))) return false;
                 if ("localhost".equals(u.getHost()) || "127.0.0.1".equals(u.getHost())) return false;
                 try {
                     startActivity(new Intent(Intent.ACTION_VIEW, u));
@@ -119,6 +131,10 @@ public class MainActivity extends Activity {
         web.setWebChromeClient(new WebChromeClient() {
             @Override
             public void onPermissionRequest(PermissionRequest request) {
+                if (!"localhost".equals(request.getOrigin().getHost())) { // not for the YouTube player
+                    request.deny();
+                    return;
+                }
                 // Camera (background) and microphone (singing score): the page gets what the
                 // app itself may use; Android is asked first if needed, and the page waits.
                 java.util.List<String> need = new java.util.ArrayList<>();
@@ -350,9 +366,17 @@ public class MainActivity extends Activity {
     }
 
     /** Methods the control page (phone.html) can call as window.Android.*. */
+    /**
+     * True while the app's own control page (or the password page) is open. The karaoke screen can hold
+     * YouTube's player, and Android gives the Bridge to pages inside a page too: there, everything
+     * except setFullscreen, hasPin and isLocked does nothing.
+     */
+    private volatile boolean controlPage = true;
+
     private class Bridge {
         @JavascriptInterface
         public String info() {
+            if (!controlPage) return "";
             JSONObject o = new JSONObject();
             try {
                 KaraokeServer s = KaraokeService.server;
@@ -377,6 +401,7 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface
         public void requestStorage() {
+            if (!controlPage) return;
             runOnUiThread(new Runnable() {
                 @Override
                 public void run() {
@@ -406,6 +431,7 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface
         public void setFolder(String path) {
+            if (!controlPage) return;
             SharedPreferences.Editor e = getSharedPreferences("settings", MODE_PRIVATE).edit();
             e.putString("folder", path == null ? "" : path.trim());
             e.apply();
@@ -415,6 +441,7 @@ public class MainActivity extends Activity {
         /** Opens Android's folder picker; kind is "main" or "extra". */
         @JavascriptInterface
         public void pickFolder(final String kind) {
+            if (!controlPage) return;
             runOnUiThread(new Runnable() {
                 @Override
                 public void run() {
@@ -430,6 +457,7 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface
         public void setExtraFolder(String path) {
+            if (!controlPage) return;
             SharedPreferences.Editor e = getSharedPreferences("settings", MODE_PRIVATE).edit();
             e.putString("extraFolder", path == null ? "" : path.trim());
             e.apply();
@@ -439,6 +467,7 @@ public class MainActivity extends Activity {
         // ---- Access password (first install)
         @JavascriptInterface
         public String activate(String password) {
+            if (!controlPage) return "";
             String r;
             try {
                 r = Access.activate(MainActivity.this, password);
@@ -470,32 +499,38 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface
         public String unlock(String pin) {
+            if (!controlPage) return "";
             return PinLock.unlock(MainActivity.this, pin);
         }
 
         @JavascriptInterface
         public String setPin(String current, String next) {
+            if (!controlPage) return "";
             return PinLock.setPin(MainActivity.this, current, next);
         }
 
         @JavascriptInterface
         public String removePin(String current) {
+            if (!controlPage) return "";
             return PinLock.removePin(MainActivity.this, current);
         }
 
         @JavascriptInterface
         public void checkUpdate() {
+            if (!controlPage) return;
             Updater.check(appVersion());
         }
 
         @JavascriptInterface
         public String updateStatus() {
+            if (!controlPage) return "";
             return Updater.statusJson();
         }
 
         /** Downloads and installs the update; first asks to allow installing apps if needed. */
         @JavascriptInterface
         public String startUpdate() {
+            if (!controlPage) return "";
             if (!getPackageManager().canRequestPackageInstalls()) {
                 runOnUiThread(new Runnable() {
                     @Override
@@ -516,6 +551,7 @@ public class MainActivity extends Activity {
         /** Lets the user pick a zip (e.g. WebKaraoke.zip) to unpack into the WebKaraoke folder. */
         @JavascriptInterface
         public String importZip() {
+            if (!controlPage) return "";
             if (!hasStorageAccess()) return "Allow file access first";
             if (ZipImport.isRunning()) return "An import is already running";
             runOnUiThread(new Runnable() {
@@ -538,28 +574,33 @@ public class MainActivity extends Activity {
         // ---- PIN lock
         @JavascriptInterface
         public String importStatus() {
+            if (!controlPage) return "";
             return ZipImport.statusJson();
         }
 
         @JavascriptInterface
         public void cancelImport() {
+            if (!controlPage) return;
             ZipImport.cancel();
         }
 
         @JavascriptInterface
         public void rescan() {
+            if (!controlPage) return;
             KaraokeService.rescan(MainActivity.this);
         }
 
         /** Creates the WebKaraoke folder with its sub-folders. Returns the path or an error. */
         @JavascriptInterface
         public String createFolders() {
+            if (!controlPage) return "";
             return MainActivity.this.createFolders();
         }
 
 
         @JavascriptInterface
         public void lockNow() {
+            if (!controlPage) return;
             PinLock.locked = true;
         }
 
@@ -575,6 +616,7 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface
         public void stopAndExit() {
+            if (!controlPage) return;
             runOnUiThread(new Runnable() {
                 @Override
                 public void run() {

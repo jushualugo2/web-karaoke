@@ -1,4 +1,4 @@
-// Audio engine: MIDI/KAR through an SF2 synthesizer, plus audio/video files.
+// Audio engine: MIDI/KAR through an SF2 synthesizer, plus audio/video files and YouTube videos.
 //
 // Two MIDI back-ends:
 // - WorkletMidi: runs the synth in an AudioWorklet (smooth). Browsers only allow this
@@ -9,6 +9,7 @@ import {
   WorkletSynthesizer, Sequencer,
   SpessaSynthProcessor, SpessaSynthSequencer, SoundBankLoader, BasicSoundBank, BasicMIDI,
 } from "../vendor/libs.js";
+import { YouTubePlayer } from "./yt-player.js";
 
 // Sound quality presets. Each voice is one sample playing; big soundfonts stack several
 // per note, so a slow phone runs out of time and the sound crackles.
@@ -278,11 +279,13 @@ class MainThreadMidi {
 }
 
 export class Engine {
-  constructor(mediaEl) {
+  constructor(mediaEl, ytBox) {
     this.media = mediaEl; // <video> used for audio/video songs
+    this.yt = new YouTubePlayer(ytBox);
+    this.yt.onEnded = () => this.mode === "youtube" && this._finish();
     this.ctx = null;
     this.midi = null;
-    this.mode = null; // "midi" | "media" | null
+    this.mode = null; // "midi" | "media" | "youtube" | null
     this.key = 0;
     this.melody = "off"; // the sung melody (guide): off | soft | normal | loud
     this.melodyChannels = []; // where it is in the current song
@@ -433,8 +436,17 @@ export class Engine {
     await this.media.play();
   }
 
+  /** Starts a YouTube video (after an ad, if YouTube shows one). */
+  async playYouTube(id) {
+    this.stop();
+    this.mode = "youtube";
+    this._endToken++;
+    await this.yt.play(id, this.volume, this.tempo);
+  }
+
   stop() {
     if (this.mode === "midi" && this.midi) this.midi.stop();
+    if (this.yt.active) this.yt.stop();
     if (this.mode === "media") {
       this.media.pause();
       this.media.removeAttribute("src");
@@ -452,6 +464,7 @@ export class Engine {
   get paused() {
     if (this.mode === "midi") return this.midi.paused;
     if (this.mode === "media") return this.media.paused;
+    if (this.mode === "youtube") return this.yt.paused;
     return true;
   }
 
@@ -462,36 +475,44 @@ export class Engine {
     } else if (this.mode === "media") {
       if (this.media.paused) this.media.play();
       else this.media.pause();
+    } else if (this.mode === "youtube") {
+      if (this.yt.paused) this.yt.resume();
+      else this.yt.pause();
     }
   }
 
   get currentTime() {
     if (this.mode === "midi") return this.midi.time;
     if (this.mode === "media") return this.media.currentTime;
+    if (this.mode === "youtube") return this.yt.time;
     return 0;
   }
 
   get duration() {
     if (this.mode === "midi") return this.midi.duration;
     if (this.mode === "media") return this.media.duration || 0;
+    if (this.mode === "youtube") return this.yt.duration;
     return 0;
   }
 
   seek(seconds) {
     if (this.mode === "midi") this.midi.time = Math.max(0, seconds);
     else if (this.mode === "media") this.media.currentTime = Math.max(0, seconds);
+    else if (this.mode === "youtube") this.yt.time = Math.max(0, seconds);
   }
 
   setVolume(v) {
     this.volume = Math.max(0, Math.min(1.5, v));
     if (this.midi) this.midi.gain = this.volume;
     this.media.volume = Math.min(1, this.volume);
+    this.yt.volume = this.volume;
   }
 
   setTempo(rate) {
     this.tempo = Math.max(0.5, Math.min(1.5, Math.round(rate * 100) / 100));
     if (this.midi) this.midi.rate = this.tempo;
     this.media.playbackRate = this.tempo;
+    if (this.mode === "youtube") this.yt.rate = this.tempo;
   }
 
   /** Key change in semitones (MIDI songs only). */

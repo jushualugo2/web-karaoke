@@ -111,7 +111,7 @@ public class KaraokeService extends Service {
             @Override
             public void run() {
                 try {
-                    KaraokeServer s = new KaraokeServer(getAssets(), findSongDir(KaraokeService.this));
+                    KaraokeServer s = new KaraokeServer(getAssets(), findSongDir(KaraokeService.this), youtube());
                     s.setExtraDir(findExtraDir(KaraokeService.this));
                     s.start(PORT);
                     server = s;
@@ -123,6 +123,22 @@ public class KaraokeService extends Service {
                 }
             }
         }, "karaoke-start").start();
+    }
+
+    /** YouTube search, with the owner's Google key kept in the app's private settings. */
+    private YouTube youtube() {
+        final SharedPreferences p = getSharedPreferences("settings", MODE_PRIVATE);
+        return new YouTube(new YouTube.Store() {
+            @Override
+            public String get() {
+                return p.getString("youtubeKey", "");
+            }
+
+            @Override
+            public void set(String key) {
+                p.edit().putString("youtubeKey", key).apply();
+            }
+        });
     }
 
     private void startInForeground(Notification n) {

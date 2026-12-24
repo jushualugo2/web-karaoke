@@ -128,6 +128,48 @@ function scanSongDir() {
   return out;
 }
 
+// ---- YouTube search --------------------------------------------------------
+// The browser asks this server, and the server asks Google with the owner's key. The key is kept
+// in the user's home folder (never in this project) and is never sent to a browser.
+const ytKeyFile = path.join(os.homedir(), ".web-karaoke-youtube-key");
+let ytKey = "";
+try {
+  ytKey = fs.readFileSync(ytKeyFile, "utf8").trim();
+} catch {
+  /* not set yet */
+}
+const ytCache = new Map(); // same question again within a few hours: no need to ask Google twice
+
+function setYtKey(key) {
+  if (key && !/^[\w.-]{20,200}$/.test(key)) return false;
+  ytKey = key;
+  ytCache.clear();
+  if (key) fs.writeFileSync(ytKeyFile, key, { mode: 0o600 });
+  else fs.rmSync(ytKeyFile, { force: true });
+  return true;
+}
+
+/** what: "search" or "videos". Returns { status, body } with Google's own answer. */
+async function askYouTube(what, query) {
+  if (!ytKey) return { status: 404, body: '{"code":"nokey"}' };
+  const url = `https://www.googleapis.com/youtube/v3/${what}?${query}`;
+  const hit = ytCache.get(url);
+  if (hit && Date.now() - hit.at < 6 * 3600e3) return { status: 200, body: hit.body };
+  let status, body;
+  try {
+    const r = await fetch(url, { headers: { "X-Goog-Api-Key": ytKey }, signal: AbortSignal.timeout(15000) });
+    status = r.status;
+    body = await r.text();
+  } catch {
+    return { status: 502, body: '{"code":"offline"}' };
+  }
+  if (status === 200) {
+    if (ytCache.size >= 100) ytCache.delete(ytCache.keys().next().value);
+    ytCache.set(url, { at: Date.now(), body });
+  }
+  return { status, body };
+}
+
 // ---- shared state ----------------------------------------------------------
 let library = []; // [[number, title, artist], ...] posted by the main screen
 let libraryVersion = 0;
@@ -288,6 +330,21 @@ const server = http.createServer(async (req, res) => {
 
     if (p === "/api/info") {
       return json(res, 200, { port: PORT, addresses: lanAddresses(), remotes: remotes.size, songFolder: !!songDir });
+    }
+
+    if (p === "/api/youtube/key") {
+      if (req.method === "POST") {
+        // JSON only: other web sites can't send that here without permission.
+        if (!/^application\/json/i.test(req.headers["content-type"] || "")) return json(res, 400, { error: "Bad request" });
+        const body = await readBody(req, 4096);
+        if (!setYtKey(String(body.key || "").trim())) return json(res, 400, { error: "Bad key" });
+      }
+      return json(res, 200, { set: !!ytKey });
+    }
+    if ((p === "/api/youtube/search" || p === "/api/youtube/videos") && req.method === "GET") {
+      const { status, body } = await askYouTube(p.slice("/api/youtube/".length), url.search.slice(1));
+      res.writeHead(status, { "Content-Type": MIME[".json"], "Cache-Control": "no-store" });
+      return res.end(body);
     }
 
     // Song folder on this machine.

@@ -89,6 +89,7 @@ public class KaraokeServer {
     }
 
     private final AssetManager assets;
+    private final YouTube youtube;
     private volatile File songDir;
     private volatile String filesJson;
     private volatile File extraDir; // optional folder of additional songs, listed as extra/…
@@ -104,8 +105,9 @@ public class KaraokeServer {
     private volatile String state = "{}";
     private volatile int port;
 
-    public KaraokeServer(AssetManager assets, File songDir) {
+    KaraokeServer(AssetManager assets, File songDir, YouTube youtube) {
         this.assets = assets;
+        this.youtube = youtube;
         this.songDir = songDir;
     }
 
@@ -364,6 +366,30 @@ public class KaraokeServer {
             } catch (Exception ignored) {
             }
             sendJson(out, 200, o.toString());
+            return;
+        }
+        if (path.equals("/api/youtube/key")) {
+            if (method.equals("POST")) {
+                // JSON only: other web sites can't send that here without permission.
+                String type = headers.get("content-type");
+                String key = null;
+                try {
+                    if (type != null && type.toLowerCase(Locale.ROOT).startsWith("application/json")) {
+                        key = new JSONObject(new String(body, UTF8)).optString("key", "").trim();
+                    }
+                } catch (Exception ignored) {
+                }
+                if (key == null || !youtube.setKey(key)) {
+                    sendJson(out, 400, "{\"error\":\"Bad key\"}");
+                    return;
+                }
+            }
+            sendJson(out, 200, "{\"set\":" + youtube.hasKey() + "}");
+            return;
+        }
+        if ((path.equals("/api/youtube/search") || path.equals("/api/youtube/videos")) && method.equals("GET")) {
+            YouTube.Answer a = youtube.ask(path.substring("/api/youtube/".length()), query);
+            sendJson(out, a.status, a.body);
             return;
         }
         if (path.equals("/api/files")) {

@@ -1,10 +1,12 @@
 // Phone remote: talks to the main screen through the local server.
 import { lyricPanel } from "./lyric-panel.js";
+import { YouTubeResults } from "./youtube.js";
 
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 let padWidth = 5;
 const pad = (n) => (n == null ? "—" : String(n).padStart(padWidth, "0"));
+const numLabel = (s) => (s.yt ? "YT" : pad(s.number));
 const norm = (s) => String(s).toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "");
 
 let songs = []; // [number, title, artist, searchText]
@@ -69,7 +71,7 @@ function toast(msg, ms = 2200) {
 
 function renderState() {
   const n = state.now;
-  $("#now").innerHTML = n ? `<b>${pad(n.number)}</b> ${esc(n.title)}${n.artist ? ` <span>· ${esc(n.artist)}</span>` : ""}` : "Nothing playing";
+  $("#now").innerHTML = n ? `<b>${numLabel(n)}</b> ${esc(n.title)}${n.artist ? ` <span>· ${esc(n.artist)}</span>` : ""}` : "Nothing playing";
   $("#btnPause").textContent = n && !state.paused ? "⏸" : "▶";
   $("#top").classList.toggle("playing", !!n && !state.paused);
   $("#btnScore span").textContent = state.score ? "On" : "Off";
@@ -88,7 +90,7 @@ function renderState() {
   $("#queueInfo").hidden = q.length > 0;
   $("#queue").innerHTML = q
     .map(
-      (s, i) => `<div class="item"><span class="num">${pad(s.number)}</span><div class="meta"><b>${esc(s.title)}</b><span>${s.singer ? `<i class="who-tag">🎤 ${esc(s.singer)}</i> ` : ""}${esc(s.artist)}</span></div>
+      (s, i) => `<div class="item"><span class="num">${numLabel(s)}</span><div class="meta"><b>${esc(s.title)}</b><span>${s.singer ? `<i class="who-tag">🎤 ${esc(s.singer)}</i> ` : ""}${esc(s.artist)}</span></div>
       <div class="acts"><button data-qa="top" data-i="${i}" aria-label="Move to top">⇧</button><button data-qa="del" data-i="${i}" aria-label="Remove">✕</button></div></div>`,
     )
     .join("");
@@ -145,23 +147,69 @@ function search() {
     : total > MAX_RESULTS
       ? `Showing ${MAX_RESULTS} of ${total.toLocaleString()} songs. Type more to narrow it down.`
       : total ? "" : "No songs match.";
+  if (songs.length && !total && listMode === "all" && /[^\d\s]/.test(q)) {
+    $("#resultsInfo").insertAdjacentHTML("beforeend", '<br><button type="button" id="ytTry">Search YouTube</button>');
+  }
 }
 
 let sheetSong = null;
 function openSheet(n) {
   const s = byNumber.get(n);
   if (!s) return;
-  sheetSong = s;
-  $(".sheet-num").textContent = pad(s[0]);
-  $(".sheet-title").textContent = s[1];
-  $(".sheet-artist").textContent = s[2];
+  showSheet(s, pad(s[0]), s[1], s[2]);
   $("#sheetFav").textContent = favs.has(s[0]) ? "★ Remove from favorites" : "☆ Add to favorites";
+}
+/** song: a library song, or a YouTube video ({ id, title, by }). */
+function showSheet(song, num, title, artist) {
+  sheetSong = song;
+  $(".sheet-num").textContent = num;
+  $(".sheet-title").textContent = title;
+  $(".sheet-artist").textContent = artist;
+  $("#sheetFav").hidden = !Array.isArray(song); // favorites are for songs with a number
   $("#sheet").hidden = false;
 }
 
-async function reserve(number, priority) {
-  const s = byNumber.get(number);
-  if (await send({ type: "reserve", number, priority })) toast(`${priority ? "1st reserve" : "Reserved"}: ${s ? s[1] : pad(number)}`);
+/** what: a song number, or a YouTube video. */
+async function reserve(what, priority) {
+  const yt = typeof what === "object" ? what : null;
+  const s = yt ? null : byNumber.get(what);
+  if (await send({ type: "reserve", ...(yt ? { yt } : { number: what }), priority })) {
+    toast(`${priority ? "1st reserve" : "Reserved"}: ${yt ? yt.title : s ? s[1] : pad(what)}`);
+  }
+}
+
+// ------------------------------------------------------------ YouTube
+let ytResults = null;
+function bindYouTube() {
+  ytResults = new YouTubeResults($("#ytResults"), {
+    toast,
+    focusSearch: () => $("#ytQ").focus(),
+    row: () => '<button class="plus" data-add title="Reserve">＋</button>',
+  });
+  $("#ytForm").addEventListener("submit", (e) => {
+    e.preventDefault();
+    $("#ytQ").blur(); // puts the phone's keyboard away
+    ytResults.search($("#ytQ").value);
+  });
+  $("#ytResults").addEventListener("click", (e) => {
+    const v = ytResults.list[Number(e.target.closest("[data-yt]")?.dataset.yt)];
+    if (!v) return;
+    if (e.target.closest("[data-add]")) reserve(v, false);
+    else showSheet(v, "YouTube", v.title, v.by);
+  });
+  // "No songs match" → the same words on YouTube
+  $("#resultsInfo").addEventListener("click", (e) => {
+    if (e.target.id !== "ytTry") return;
+    $("#ytQ").value = $("#q").value.trim();
+    openTab("youtube");
+    ytResults.search($("#ytQ").value);
+  });
+}
+
+function openTab(name) {
+  document.querySelectorAll("#tabs button").forEach((x) => x.classList.toggle("on", x.dataset.tab === name));
+  document.querySelectorAll(".tab").forEach((t) => (t.hidden = t.id !== `tab-${name}`));
+  if (name === "youtube") ytResults.open();
 }
 
 // Number pad
@@ -198,13 +246,14 @@ function bind() {
     const b = e.target.closest("[data-s]");
     if (e.target.id === "sheet" || b?.dataset.s === "cancel") return ($("#sheet").hidden = true);
     if (!b || !sheetSong) return;
-    const n = sheetSong[0];
+    const yt = Array.isArray(sheetSong) ? null : sheetSong;
+    const n = yt || sheetSong[0];
     if (b.dataset.s === "fav") {
       if (favs.has(n)) favs.delete(n); else favs.add(n);
       saveFavs();
       toast(favs.has(n) ? `★ Added to favorites` : "Removed from favorites");
       search();
-    } else if (b.dataset.s === "now") send({ type: "playNow", number: n }).then((ok) => ok && toast(`Playing ${sheetSong[1]}`));
+    } else if (b.dataset.s === "now") send({ type: "playNow", ...(yt ? { yt } : { number: n }) }).then((ok) => ok && toast(`Playing ${yt ? yt.title : sheetSong[1]}`));
     else reserve(n, b.dataset.s === "prio");
     $("#sheet").hidden = true;
   });
@@ -212,12 +261,8 @@ function bind() {
     const b = e.target.closest("[data-qa]");
     if (b) send({ type: "queue", action: b.dataset.qa, index: Number(b.dataset.i) });
   });
-  document.querySelectorAll("#tabs button").forEach((b) =>
-    b.addEventListener("click", () => {
-      document.querySelectorAll("#tabs button").forEach((x) => x.classList.toggle("on", x === b));
-      document.querySelectorAll(".tab").forEach((t) => (t.hidden = t.id !== `tab-${b.dataset.tab}`));
-    }),
-  );
+  bindYouTube();
+  document.querySelectorAll("#tabs button").forEach((b) => b.addEventListener("click", () => openTab(b.dataset.tab)));
   document.querySelector(".pad").addEventListener("click", (e) => {
     const d = e.target.closest("[data-d]")?.dataset.d;
     if (!d) return;

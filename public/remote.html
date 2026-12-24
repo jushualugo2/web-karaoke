@@ -36,6 +36,13 @@
     <div id="resultsInfo" class="info"></div>
   </section>
 
+  <section id="tab-youtube" class="tab" hidden>
+    <div class="searchbar">
+      <form id="ytForm"><input id="ytQ" type="search" enterkeyhint="search" placeholder="Song or singer on YouTube" autocomplete="off" spellcheck="false"><button type="submit">Search</button></form>
+    </div>
+    <div id="ytResults"></div>
+  </section>
+
   <section id="tab-queue" class="tab" hidden>
     <div id="queue" class="list"></div>
     <div id="queueInfo" class="info">No songs reserved.</div>
@@ -96,6 +103,7 @@
 
 <nav id="tabs">
   <button data-tab="search" class="on"><i>🔎</i>Search</button>
+  <button data-tab="youtube"><i>📺</i>YouTube</button>
   <button data-tab="queue"><i>📋</i>Queue<em id="qBadge"></em></button>
   <button data-tab="pad"><i>🔢</i>Number</button>
   <button data-tab="controls"><i>🎚️</i>Controls</button>

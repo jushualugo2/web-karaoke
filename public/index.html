@@ -73,6 +73,8 @@
     <div class="lyric-line" data-slot="1"></div>
   </div>
 
+  <div id="ytBox"></div>
+
   <div id="hud">
     <div id="hudNow"></div>
     <div id="hudRight">
@@ -89,9 +91,8 @@
     <div class="ne-digits"></div>
     <div class="ne-song"></div>
   </div>
-
-  <div id="toast" role="status" aria-live="polite"></div>
 </main>
+<div id="toast" role="status" aria-live="polite"></div>
 
 <!-- ============ DOCK ============ -->
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -148,19 +149,28 @@
   </div>
 </nav>
 
-<div id="dockHandleWrap"><button id="dockHandle" hidden title="Show controls (H)">▴ Controls</button></div>
+<div id="dockHandleWrap"><button id="dockHandle" hidden title="Show controls (H)">▴ <span>Controls</span></button></div>
 
 <!-- ============ PANELS ============ -->
 <section class="panel" id="panel-songs" aria-label="Songs" hidden>
   <header>
-    <h2>Songs</h2>
-    <input id="search" type="search" placeholder="Search number, title or artist…" autocomplete="off" spellcheck="false">
+    <div class="tabs" role="tablist">
+      <button role="tab" data-song-tab="mine" aria-selected="true">My songs</button>
+      <button role="tab" data-song-tab="youtube" aria-selected="false">YouTube</button>
+    </div>
     <span id="songCount" class="muted"></span>
     <button class="close" data-close title="Close (Esc)">✕</button>
+    <div class="searchrow">
+      <input id="search" type="search" enterkeyhint="search" placeholder="Search number, title or artist…" autocomplete="off" spellcheck="false">
+      <button id="ytSearch" class="primary" hidden>Search</button>
+    </div>
   </header>
-  <div class="list-help muted"><kbd>Enter</kbd> RES = Reserve · <kbd>P</kbd> 1ST RES = 1st Reserve · ▶ Play now</div>
-  <div id="songList" class="vlist" tabindex="0" role="listbox" aria-label="Song list"><div class="vlist-spacer"></div></div>
-  <div id="songEmpty" class="empty" hidden></div>
+  <div id="songsMine">
+    <div class="list-help muted"><kbd>Enter</kbd> RES = Reserve · <kbd>P</kbd> 1ST RES = 1st Reserve · ▶ Play now</div>
+    <div id="songList" class="vlist" tabindex="0" role="listbox" aria-label="Song list"><div class="vlist-spacer"></div></div>
+    <div id="songEmpty" class="empty" hidden></div>
+  </div>
+  <div id="ytResults" hidden></div>
 </section>
 
 <section class="panel" id="panel-queue" aria-label="Queue" hidden>
