@@ -1,6 +1,6 @@
 // Phone remote: talks to the main screen through the local server.
 import { lyricPanel } from "./lyric-panel.js";
-import { YouTubeResults } from "./youtube.js";
+import { YouTubeResults, linkedVideo, selectOldLink } from "./youtube.js";
 
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -191,6 +191,13 @@ function bindYouTube() {
     $("#ytQ").blur(); // puts the phone's keyboard away
     ytResults.search($("#ytQ").value);
   });
+  selectOldLink($("#ytQ"));
+  // A pasted link opens by itself. Typed words wait for the Search button.
+  $("#ytQ").addEventListener("input", (e) => {
+    if (!linkedVideo(e.target.value)?.id) return;
+    e.target.blur();
+    ytResults.search(e.target.value);
+  });
   $("#ytResults").addEventListener("click", (e) => {
     const v = ytResults.list[Number(e.target.closest("[data-yt]")?.dataset.yt)];
     if (!v) return;
@@ -234,6 +241,14 @@ function bind() {
   });
   $("#q").addEventListener("input", () => {
     clearTimeout(bind.t);
+    if (linkedVideo($("#q").value)?.id) { // a YouTube link pasted in the song search
+      $("#ytQ").value = $("#q").value.trim();
+      $("#q").value = "";
+      search();
+      openTab("youtube");
+      ytResults.search($("#ytQ").value);
+      return;
+    }
     bind.t = setTimeout(search, 120);
   });
   $("#results").addEventListener("click", (e) => {

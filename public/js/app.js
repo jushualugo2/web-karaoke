@@ -10,7 +10,7 @@ import {
   scanHandle, scanFileList, scanServer, buildCatalogue, isVideo, rememberHandle, kvGet, kvSet, loadServerPack, loadLocalPack,
 } from "./library.js";
 
-import { YouTubeResults, cleanVideo } from "./youtube.js";
+import { YouTubeResults, cleanVideo, linkedVideo, selectOldLink } from "./youtube.js";
 import { byAddress } from "./yt-player.js";
 
 const $ = (s, root = document) => root.querySelector(s);
@@ -712,7 +712,7 @@ function setSongTab(tab) {
   $("#songsMine").hidden = yt;
   $("#ytResults").hidden = $("#ytSearch").hidden = !yt;
   $("#songCount").hidden = yt;
-  $("#search").placeholder = yt ? "Song or singer on YouTube…" : "Search number, title or artist…";
+  $("#search").placeholder = yt ? "Song name or link…" : "Search number, title or artist…";
   if (!yt) return runSearch();
   const q = $("#search").value.trim();
   if (/[^\d\s]/.test(q)) ytResults.search(q); // already typed: look for it (but a song number means nothing there)
@@ -739,7 +739,14 @@ function bindYouTube() {
 
 function bindSongList() {
   let t;
-  $("#search").addEventListener("input", () => {
+  selectOldLink($("#search"));
+  $("#search").addEventListener("input", (e) => {
+    // A pasted YouTube link opens by itself, from either tab.
+    if (linkedVideo(e.target.value)?.id) {
+      if (songTab === "youtube") ytResults.search(e.target.value);
+      else setSongTab("youtube");
+      return;
+    }
     if (songTab === "youtube") return; // only when asked: Google allows about 100 searches a day
     clearTimeout(t);
     t = setTimeout(runSearch, 90);

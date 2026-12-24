@@ -1,6 +1,7 @@
 // YouTube search, used by the screen and the phone remote.
 // Requests go through this app's own server (api/youtube/…), which adds the owner's Google key.
 // The key itself never comes back to a browser.
+// A pasted YouTube link needs no key: YouTube tells everyone the title of a video (its "oEmbed" address).
 
 const VIDEO_ID = /^[\w-]{11}$/;
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -9,7 +10,7 @@ const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(
 export class YouTubeError extends Error {
   constructor(code, message) {
     super(message);
-    this.code = code; // nokey | badkey | disabled | quota | offline | other
+    this.code = code; // nokey | badkey | disabled | quota | offline | video | other
   }
 }
 
@@ -83,6 +84,43 @@ export async function searchYouTube(text) {
   return list;
 }
 
+/**
+ * The video in a pasted YouTube link: { id }, with id "" when the link is not one video (a playlist,
+ * a channel, a link cut short). null when the text has no YouTube link. Text around the link is fine,
+ * and of two links the last one counts (it was pasted behind the old one).
+ */
+export function linkedVideo(text) {
+  const found = String(text).split(/(?=https?:\/\/)/i).map(readLink).filter(Boolean);
+  return found.filter((v) => v.id).pop() || found.pop() || null;
+}
+function readLink(text) {
+  const m = /\b(?:https?:\/\/)?(?:[\w-]+\.)*(youtube(?:-nocookie)?\.com|youtu\.be)\/(\S*)/i.exec(text);
+  if (!m) return null;
+  const [path, query = ""] = m[2].split("?");
+  const part = path.split(/[/#&]/);
+  const id = m[1].toLowerCase() === "youtu.be" ? part[0]
+    : /(?:^|&)v=([^&#]*)/.exec(query)?.[1] ?? (/^(shorts|live|embed|v)$/i.test(part[0]) ? part[1] : "");
+  return { id: /^[\w-]{11}(?![\w-])/.exec(id || "")?.[0] || "" };
+}
+
+/** Tapping a box that holds a link selects it, so the next link replaces it. */
+export const selectOldLink = (input) => input.addEventListener("focus", () => linkedVideo(input.value) && input.select());
+
+/** Title and channel of one video, without a key. Fails when its owner doesn't allow it in other apps. */
+async function videoFromLink(id) {
+  let r;
+  try {
+    r = await fetch(`https://www.youtube.com/oembed?format=json&url=${encodeURIComponent(`https://www.youtube.com/watch?v=${id}`)}`);
+  } catch {
+    throw new YouTubeError("offline", "Can't reach YouTube. Check the internet connection.");
+  }
+  if (r.status === 401) throw new YouTubeError("video", "The owner of this video doesn't allow it in other apps. Try another version of the song.");
+  if ([400, 403, 404].includes(r.status)) throw new YouTubeError("video", "YouTube can't find this video. It may be private or removed.");
+  const v = r.ok && await r.json().catch(() => null);
+  if (!v) throw new YouTubeError("other", "YouTube did not answer. Try again in a moment.");
+  return cleanVideo({ id, title: v.title, by: v.author_name });
+}
+
 /** A video from a search result or a remote's message, made safe to use. null if it isn't one. */
 export function cleanVideo(v) {
   if (!v || !VIDEO_ID.test(v.id)) return null;
@@ -116,7 +154,9 @@ async function tryKey(key) {
 export function keySetup(root, { changing = false, done }) {
   const link = (url, text) => `<a href="${url}" target="_blank" rel="noopener">${text}</a>`;
   root.innerHTML = `<div class="yt-setup">
-    <h3>${changing ? "Change the Google key" : "Set up YouTube search"}</h3>
+    ${changing ? "" : `<h3>Paste a YouTube link</h3>
+    <p>In YouTube, open a song and tap <b>Share</b> → <b>Copy link</b>. Paste it in the box above. No setup needed.</p>`}
+    <h3>${changing ? "Change the Google key" : "Or set up search by name"}</h3>
     <p>Do this once. You need a Google account. The key is free, for about 100 searches a day.</p>
     <ol>
       <li>Open ${link("https://console.cloud.google.com/apis/library/youtube.googleapis.com", "YouTube Data API v3")}, sign in, make a project (any name), then tap <b>Enable</b>.</li>
@@ -177,15 +217,17 @@ export class YouTubeResults {
 
   /** Opens the tab: setup when there is no key yet, otherwise the last results or a hint. */
   async open() {
+    if (this.shown !== null) return;
     if (this.ready !== true) { // the key may have been added on another device meanwhile
       try {
         this.ready = await hasKey();
       } catch (e) {
         return this.note(e.message);
       }
+      if (this.shown !== null) return; // a link was pasted meanwhile
     }
     if (!this.ready) return this.setup(false);
-    if (this.shown === null) this.hint();
+    this.hint();
   }
 
   setup(changing) {
@@ -205,15 +247,49 @@ export class YouTubeResults {
     this.root.innerHTML = `<div class="yt-note">${esc(text)}${more}</div>`;
   }
   hint() {
-    this.note("Type a song or singer, then tap Search.", '<br><button type="button" class="yt-key" data-yt-key>Google key</button>');
+    this.shown = null;
+    this.list = [];
+    this.note("Type a song or singer, then tap Search. Or paste a YouTube link.", '<br><button type="button" class="yt-key" data-yt-key>Google key</button>');
+  }
+
+  /** Shows the one video of a pasted link. */
+  async showLink(id) {
+    if (!id) {
+      this.shown = null;
+      return this.note("This link is not a single video. In YouTube, open the song and tap Share → Copy link.");
+    }
+    const what = `link ${id}`;
+    if (what === this.shown) return;
+    const turn = (this._turn = (this._turn || 0) + 1);
+    this.shown = what;
+    this.list = [];
+    this.note("Looking at the link…");
+    try {
+      const v = await videoFromLink(id);
+      if (turn !== this._turn) return;
+      this.list = [v];
+      this.root.innerHTML = `${this.warning}<div class="yt-list"><div class="yt-row" data-yt="0">${videoInfo(v)}${this.row(v, 0)}</div></div>` +
+        '<div class="yt-note small">A video may start with an ad.<br>Paste another link, or type a song name to search.</div>';
+      this.root.scrollTop = 0;
+    } catch (e) {
+      if (turn !== this._turn) return;
+      this.shown = null; // the same link can be tried again
+      this.note(e.message);
+    }
   }
 
   async search(text) {
+    const link = linkedVideo(text);
+    if (link) return this.showLink(link.id);
     const q = tidy(text);
-    if (this.ready !== true) await this.open();
+    if (q && q === this.shown) return;
+    if (this.ready !== true) {
+      this.shown = null;
+      await this.open();
+    }
+    if (this.ready === false && q) this.toast("Search by name needs a Google key. A pasted link works without it.");
     if (!this.ready) return;
     if (!q) return this.hint();
-    if (q === this.shown) return;
     const turn = (this._turn = (this._turn || 0) + 1);
     this.shown = q;
     this.list = [];

@@ -85,12 +85,15 @@ the base songs. Run the pack tool again only when the base set changes.
 
 ## YouTube songs
 
-Open **Search songs → YouTube** (or the **YouTube** tab on the phone remote), type a song and tap **Search**. A result can be
-reserved like any other song. Search needs a free Google key, made once:
+Open **Search songs → YouTube** (or the **YouTube** tab on the phone remote). There are two ways to add a song, and both
+can be reserved like any other song:
 
-1. Open [YouTube Data API v3](https://console.cloud.google.com/apis/library/youtube.googleapis.com), sign in, make a project (any name) and tap **Enable**.
-2. Open [Credentials](https://console.cloud.google.com/apis/credentials) → **Create credentials** → **API key**. Limit it to **YouTube Data API v3** if asked.
-3. Paste the key in the YouTube tab.
+- **Paste a link.** In YouTube, open the song, tap **Share → Copy link**, and paste it in the box. No key and no daily limit.
+- **Search by name.** Type a song and tap **Search**. This needs a free Google key, made once:
+
+  1. Open [YouTube Data API v3](https://console.cloud.google.com/apis/library/youtube.googleapis.com), sign in, make a project (any name) and tap **Enable**.
+  2. Open [Credentials](https://console.cloud.google.com/apis/credentials) → **Create credentials** → **API key**. Limit it to **YouTube Data API v3** if asked.
+  3. Paste the key in the YouTube tab.
 
 The key stays on the device that runs the app (on a PC in `.web-karaoke-youtube-key` in your home folder, on Android in the
 app's private settings). It is never sent to the remotes or TV browsers. Don't put it in this repository.
