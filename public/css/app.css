@@ -99,8 +99,8 @@ body:not(.dock-hidden) #idle { bottom: calc(var(--dock-top, 0px) + 4px); }
 /* ---- QR code: always in the top right corner ----
    --qr is its size; the names on top, high lyrics, messages and YouTube's player keep clear of it. */
 body { --qr: 0px; --ly-top: 9vh; }
-body.qr { --qr: clamp(72px, 28vh, 320px); }
-body.qr.singing, body.qr.panel-open { --qr: clamp(72px, 20vh, 240px); }
+body.qr { --qr: clamp(68px, 18vh, 220px); }
+body.qr.singing, body.qr.panel-open { --qr: clamp(56px, 13vh, 160px); }
 #qr { position: absolute; z-index: 31; top: calc(10px + env(safe-area-inset-top, 0px)); right: calc(10px + env(safe-area-inset-right, 0px)); display: flex; flex-direction: column; align-items: center; width: max(var(--qr), 150px); text-align: center; text-shadow: 0 1px 4px #000; pointer-events: none; }
 #qr canvas { display: block; width: var(--qr); height: var(--qr); border-radius: 10px; background: #fff; box-shadow: 0 4px 18px rgba(0,0,0,.45); flex: none; }
 #qr div { min-width: 0; margin-top: 8px; font-size: clamp(13px, 2.1vh, 22px); line-height: 1.3; overflow-wrap: anywhere; }
@@ -118,13 +118,13 @@ body.qr #hud { padding-right: calc(var(--qr) + 24px + env(safe-area-inset-right,
   body.qr #idle { right: calc(var(--qr) + 14px); }
 }
 @media (orientation: portrait) {
-  body.qr { --qr: clamp(84px, 30vw, 220px); }
-  body.qr.singing { --qr: clamp(72px, 22vw, 170px); }
+  body.qr { --qr: clamp(68px, 20vw, 150px); }
+  body.qr.singing { --qr: clamp(56px, 15vw, 120px); }
   body.qr.singing { --ly-top: calc(var(--qr) + 26px); }
   body.qr #idle { top: calc(var(--qr) + 14px); }
   body.qr:not(.singing) #qr { flex-direction: row-reverse; width: auto; left: 12px; text-align: right; }
-  #qr div { margin: 0 12px 0 0; }
-  body.qr #toast { top: calc(var(--qr) + 24px); }
+  #qr div { margin: 0 12px 0 0; font-size: clamp(13px, 1.7vh, 20px); }
+  body.qr #toast { top: calc(var(--qr) + 34px); }
 }
 
 #titleCard {
