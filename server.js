@@ -186,7 +186,7 @@ try {
 } catch {
   /* nothing saved yet */
 }
-// The top singers, kept here so that every screen has the same list: [{ singer, score, title, at }], best first.
+// The top scores, kept here so that every screen has the same list: [{ singer, score, title, by, at }], best first.
 const scoresFile = path.join(os.homedir(), ".web-karaoke-scores.json");
 let topScores = null; // null = never had one: a screen that still has a list hands it over
 try {
@@ -195,14 +195,15 @@ try {
 } catch {
   /* nothing saved yet */
 }
-/** The best score of each singer, at most 50 (like bestScores in public/js/party.js). */
+/** Every song of every singer with its best score, at most 50 (like bestScores in public/js/party.js). */
 function bestScores(list) {
   const best = new Map(), now = Date.now();
   for (const e of list) {
     const score = Math.round(Number(e?.score)), singer = String(e?.singer || "").trim().slice(0, 60) || "Guest";
-    const key = singer.toLowerCase();
+    const title = String(e?.title || "").trim().slice(0, 200), by = String(e?.by || "").trim().slice(0, 100);
+    const key = JSON.stringify([singer, title, by]).toLowerCase();
     if (!(score >= 1 && score <= 100) || best.get(key)?.score >= score) continue;
-    best.set(key, { singer, score, title: String(e.title || "").slice(0, 200), at: Math.min(Number(e.at) || now, now) });
+    best.set(key, { singer, score, title, by, at: Math.min(Number(e.at) || now, now) });
   }
   return [...best.values()].sort((a, b) => b.score - a.score || a.at - b.at).slice(0, 50);
 }
@@ -212,7 +213,7 @@ function setScores(list) {
     fs.writeFileSync(scoresFile + ".new", JSON.stringify(list)); // never half a file
     fs.renameSync(scoresFile + ".new", scoresFile);
   } catch (e) {
-    console.warn("Could not save the top singers:", e.message);
+    console.warn("Could not save the top scores:", e.message);
   }
   send(screens, "scores", topScores);
 }

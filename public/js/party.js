@@ -1,4 +1,4 @@
-// Party helpers: fair turns, a reserved list that survives a restart, and the top singers.
+// Party helpers: fair turns, a reserved list that survives a restart, and the top scores.
 // Nothing here touches the page, so it is easy to test.
 
 const clean = (s) => String(s ?? "").trim().toLowerCase();
@@ -60,16 +60,19 @@ export function readParty(text, at = Date.now()) {
   }
 }
 
-/** The best score of each singer, best first (the servers do the same). */
+/** The same singer with the same song is one entry. `by` is the artist: some songs share a title. */
+const entryKey = (e) => JSON.stringify([clean(e.singer), clean(e.title), clean(e.by)]);
+
+/** Every song of every singer with its best score, best first (the servers do the same). */
 export function bestScores(list) {
   const best = new Map();
   for (const e of Array.isArray(list) ? list : []) {
-    if (e && e.score > 0 && !(best.get(clean(e.singer))?.score >= e.score)) best.set(clean(e.singer), e);
+    if (e && e.score > 0 && !(best.get(entryKey(e))?.score >= e.score)) best.set(entryKey(e), e);
   }
   return [...best.values()].sort((a, b) => b.score - a.score || a.at - b.at).slice(0, 50);
 }
 
-/** The top singers. The server keeps the list for all screens; this is one screen's copy of it. */
+/** The top scores. The server keeps the list for all screens; this is one screen's copy of it. */
 export class TopScores {
   /** unsent: scores that the server doesn't have yet. A list from before 1.20 was never sent (undefined or null). */
   constructor(saved, unsent) {
@@ -81,25 +84,26 @@ export class TopScores {
   take(list) {
     if (!Array.isArray(list)) this.unsent = this.list; // it never had one (the app was installed again): give it this one
     const next = bestScores([...(list || []), ...this.unsent]), last = this.latest;
-    const look = (l) => JSON.stringify(l.map((e) => [e.singer, e.score, e.title]));
+    const look = (l) => JSON.stringify(l.map((e) => [e.singer, e.score, e.title, e.by]));
     if (look(next) === look(this.list)) return false;
     this.list = next;
-    this.latest = (last && next.find((e) => clean(e.singer) === clean(last.singer))) || null;
+    this.latest = (last && next.find((e) => entryKey(e) === entryKey(last))) || null;
     return true;
   }
   sent(entries) {
     this.unsent = this.unsent.filter((e) => !entries.includes(e));
   }
   /** Returns what is special about this score: "top", "best" (the singer's own best) or "". */
-  add({ singer, score, title }) {
-    this.latest = null; // the entry it made, if it is this singer's best
-    const name = singer || "Guest";
+  add({ singer, score, title, by }) {
+    this.latest = null; // the entry it made, unless this singer had this song better before
+    const entry = { singer: singer || "Guest", score, title: title || "", by: by || "", at: Date.now() };
     const highest = this.list[0]?.score || 0;
-    const old = this.list.find((e) => clean(e.singer) === clean(name));
+    const own = this.list.find((e) => clean(e.singer) === clean(entry.singer)); // the best one comes first
+    const old = this.list.find((e) => entryKey(e) === entryKey(entry));
     if (old && old.score >= score) return "";
-    this.latest = { singer: name, score, title: title || "", at: Date.now() };
+    this.latest = entry;
     this.list = bestScores([...this.list, this.latest]);
     this.unsent = bestScores([...this.unsent, this.latest]);
-    return score > highest ? "top" : old && singer ? "best" : "";
+    return score > highest ? "top" : own && singer && score > own.score ? "best" : "";
   }
 }

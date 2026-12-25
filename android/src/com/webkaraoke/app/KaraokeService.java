@@ -126,7 +126,7 @@ public class KaraokeService extends Service {
         }, "karaoke-start").start();
     }
 
-    /** One text in the app's private settings: the owner's Google key, the karaoke screen's settings or the top singers. */
+    /** One text in the app's private settings: the owner's Google key, the karaoke screen's settings or the top scores. */
     private YouTube.Store kept(final String name) {
         final SharedPreferences p = getSharedPreferences("settings", MODE_PRIVATE);
         return new YouTube.Store() {

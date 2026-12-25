@@ -111,7 +111,7 @@ public class KaraokeServer {
 
     private final YouTube.Store settings; // the karaoke screen's settings, so that every screen looks the same
 
-    private final YouTube.Store scores; // the top singers, so that every screen has the same list
+    private final YouTube.Store scores; // the top scores, so that every screen has the same list
     private final Object scoresLock = new Object();
 
     KaraokeServer(AssetManager assets, File songDir, YouTube youtube, YouTube.Store settings, YouTube.Store scores) {
@@ -752,7 +752,7 @@ public class KaraokeServer {
         return s.isEmpty() ? "null" : s;
     }
 
-    /** The best score of each singer, at most 50 (like bestScores in public/js/party.js). */
+    /** Every song of every singer with its best score, at most 50 (like bestScores in public/js/party.js). */
     private static JSONArray bestScores(JSONArray... lists) throws JSONException {
         Map<String, JSONObject> best = new LinkedHashMap<>();
         long now = System.currentTimeMillis();
@@ -763,12 +763,13 @@ public class KaraokeServer {
                 long score = Math.round(e.optDouble("score", 0));
                 String singer = shortText(e, "singer", 60);
                 if (singer.isEmpty()) singer = "Guest";
-                String key = singer.toLowerCase(Locale.ROOT);
+                String title = shortText(e, "title", 200), by = shortText(e, "by", 100);
+                String key = (singer + '\n' + title + '\n' + by).toLowerCase(Locale.ROOT);
                 JSONObject old = best.get(key);
                 if (score < 1 || score > 100 || (old != null && old.getLong("score") >= score)) continue;
                 long at = e.optLong("at", 0);
                 best.put(key, new JSONObject().put("singer", singer).put("score", score)
-                        .put("title", shortText(e, "title", 200)).put("at", at <= 0 || at > now ? now : at));
+                        .put("title", title).put("by", by).put("at", at <= 0 || at > now ? now : at));
             }
         }
         List<JSONObject> sorted = new ArrayList<>(best.values());

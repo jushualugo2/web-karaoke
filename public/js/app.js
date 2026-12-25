@@ -1113,7 +1113,7 @@ function bindQueue() {
   $("#setFair").addEventListener("change", (e) => setFair(e.target.checked));
   $$("[data-queue-tab]").forEach((b) => b.addEventListener("click", () => setQueueTab(b.dataset.queueTab)));
   $("#topClear").addEventListener("click", () => {
-    if (confirm("Clear the top singers list on all screens?")) clearScores();
+    if (confirm("Clear the top scores on all screens?")) clearScores();
   });
   $("#idleStart").addEventListener("click", () => playNext());
   renderTop();
@@ -1354,7 +1354,7 @@ function showScore(next) {
   const stars = r.heard ? Math.max(1, Math.round((r.score - 40) / 12)) : 0;
   $$(".sc-stars i", card).forEach((s, i) => s.classList.toggle("on", i < stars));
   num.textContent = r.heard ? "0" : "—";
-  const special = r.heard ? scores.add({ singer: song?.singer, score: r.score, title: song?.title }) : "";
+  const special = r.heard ? scores.add({ singer: song?.singer, score: r.score, title: song?.title, by: song?.artist }) : "";
   $(".sc-best", card).textContent = special === "top" ? "🥇 New top score!" : special === "best" ? "🎉 Your best so far!" : "";
   if (r.heard && scores.latest) keepScores();
   $(".sc-party", card).innerHTML = "";
@@ -1425,7 +1425,7 @@ function closeScore() {
   document.body.classList.remove("scoring");
 }
 
-// The best score of each singer
+// The top scores: every song of every singer
 const kept = (name) => {
   try { return JSON.parse(localStorage.getItem(name)); } catch { return null; }
 };
