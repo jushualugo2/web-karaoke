@@ -48,10 +48,6 @@
       <button id="idlePick">🎵 Pick a song</button>
       <p id="idleHint">or type a song number and press <kbd>Enter</kbd></p>
     </div>
-    <div id="idleRemote" hidden>
-      <canvas id="idleQr" width="132" height="132"></canvas>
-      <div><b>Scan to use your phone as the remote</b><br><span id="idleRemoteUrl"></span></div>
-    </div>
   </div>
 
   <div id="titleCard" hidden>
@@ -94,6 +90,10 @@
       <span id="hudRemote" class="chip" hidden>📱 0</span>
       <span id="hudQueue" class="chip" hidden></span>
     </div>
+  </div>
+  <div id="qr" hidden>
+    <canvas id="qrCode" width="264" height="264"></canvas>
+    <div><b>Scan to use your phone as the remote</b><span id="qrUrl"></span></div>
   </div>
   <div id="progress"><div></div></div>
 
@@ -283,7 +283,8 @@
   </div>
 
   <div class="settings" data-set-page="general" hidden>
-    <label class="row"><span>Score after each song<br><small class="muted">Listens with the microphone</small></span><input id="setScore" type="checkbox"></label>
+    <label class="row"><span>Score after each song<br><small class="muted" id="setScoreHow">Listens with the microphone</small></span><input id="setScore" type="checkbox"></label>
+    <label class="row"><span>No buttons on this screen<br><small class="muted">While a phone is the remote. A touch or key shows them</small></span><input id="setClean" type="checkbox"></label>
     <label class="row"><span>Countdown before singing</span><input id="setCountdown" type="checkbox"></label>
     <label class="row"><span>Show the title first</span><input id="setTitleCard" type="checkbox"></label>
     <div class="row"><span>Songs</span><b id="setFolderName">None</b></div>

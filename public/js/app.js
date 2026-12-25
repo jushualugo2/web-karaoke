@@ -1,8 +1,9 @@
 import { qrcode } from "../vendor/libs.js";
 import { Engine, autoQuality, cpuBench, MELODY_LEVELS } from "./engine.js";
-import { Scorer, melodyNotes } from "./score.js";
+import { Mic, Scorer, melodyNotes } from "./score.js";
 import { Background, LyricsView } from "./stage.js";
-import { SCENES } from "./scenes.js";
+import { SCENE_IDS } from "./scenes.js";
+import { sceneTiles } from "./scene-tiles.js";
 import { lyricPanel, cleanLyricValue, FONTS, LYRIC_DEFAULTS, LYRIC_RULES, LYRIC_STYLES } from "./lyric-panel.js";
 import { lyricsFromMidi, lyricsFromLrc } from "./lyrics.js";
 import {
@@ -39,6 +40,7 @@ const DEFAULTS = {
   fairTurns: false, // singers take turns in the reserved list
   resetKey: true,
   dockHidden: false, // control bar hidden with its Hide button
+  cleanScreen: true, // no buttons at all while a phone is the remote
   volume: 0.8,
 };
 const settings = { ...DEFAULTS, ...JSON.parse(localStorage.getItem("wk-settings") || "{}") };
@@ -63,8 +65,12 @@ if (!settings.v4) {
   delete settings.bold;
   delete settings.photoSec;
 }
-const saveSettings = () => localStorage.setItem("wk-settings", JSON.stringify(settings));
-saveSettings(); // keep one-time setting changes above
+const keepSettings = () => localStorage.setItem("wk-settings", JSON.stringify(settings));
+keepSettings(); // keep one-time setting changes above
+function saveSettings() {
+  keepSettings();
+  shareSettings();
+}
 
 // ================================================================ state
 const engine = new Engine($("#songVideo"), $("#ytBox"));
@@ -131,10 +137,79 @@ function applySettings() {
   $("#rowScene").hidden = settings.bgMode !== "scene";
   $("#rowCamera").hidden = settings.bgMode !== "camera";
   syncLyricPanel?.(settings);
-  $$("#sceneTiles button").forEach((b) => b.classList.toggle("on", b.dataset.scene === settings.scene));
+  showScene?.(settings.scene);
   applyBackground();
 }
 let syncLyricPanel = null;
+
+// ---------------------------------------------------------------- settings on the server
+// The phone or computer that runs the app keeps the settings, so every karaoke screen looks the same,
+// and its remote can change them all. These few belong to the device that shows the screen:
+const OWN_SETTINGS = ["quality", "cameraId", "dockHidden", "volume"];
+let shareTimer;
+function shareSettings() {
+  if (!remote.available) return;
+  clearTimeout(shareTimer);
+  shareTimer = setTimeout(sendSettings, 300);
+}
+function sendSettings() {
+  const s = {};
+  for (const k of Object.keys(DEFAULTS)) if (!OWN_SETTINGS.includes(k)) s[k] = settings[k];
+  if (s.bgMode === "camera") delete s.bgMode; // another screen may have none
+  postJson("api/settings", s).catch(() => {});
+}
+async function loadSettings() {
+  if (location.protocol === "file:") return;
+  const late = new AbortController();
+  setTimeout(() => late.abort(), 3000);
+  const r = await fetch("api/settings", { cache: "no-store", signal: late.signal });
+  if (!r.ok) return;
+  const saved = await r.json();
+  // The first time: how the device that runs the app looks now is how every screen will look.
+  if (!Object.keys(saved).length) return Mic.possible && sendSettings();
+  for (const k of Object.keys(DEFAULTS)) {
+    const v = OWN_SETTINGS.includes(k) || !(k in saved) ? undefined : cleanSetting(k, saved[k]);
+    if (v !== undefined) settings[k] = v;
+  }
+  keepSettings();
+  engine.setMelody(settings.melodyGuide);
+  showSettings();
+}
+
+const oneOf = (list) => (v) => (list.includes(v) ? v : undefined);
+const text = (v) => (typeof v === "string" && v.length < 300 ? v : undefined);
+const SETTING_RULES = {
+  bgMode: oneOf(["scene", "video", "photo", "none"]), scene: oneOf([...SCENE_IDS, "mix"]), bgCategory: text,
+  shade: (v) => (Number.isFinite(Number(v)) ? Math.min(0.8, Math.max(0, Number(v))) : undefined),
+  soundfont: text, quality: oneOf(["auto", "best", "balanced", "light"]), melodyGuide: oneOf(MELODY_LEVELS),
+  nameOrder: oneOf(["title-artist", "artist-title"]),
+  titleCard: Boolean, score: Boolean, countdown: Boolean, fairTurns: Boolean, resetKey: Boolean, cleanScreen: Boolean,
+};
+/** The value made safe, or undefined if it isn't allowed. */
+function cleanSetting(key, v) {
+  if (Object.keys(LYRIC_RULES).includes(key)) return cleanLyricValue(key, v);
+  return Object.keys(SETTING_RULES).includes(key) ? SETTING_RULES[key](v) : undefined;
+}
+
+/** One change from the remote of the phone that runs the app. */
+function setSetting(key, value) {
+  const v = cleanSetting(key, value);
+  if (v === undefined) return;
+  settings[key] = v;
+  saveSettings();
+  showSettings();
+  if (key === "score") scoreChanged();
+  if (key === "cleanScreen") cleanUp();
+  if (key === "fairTurns") arrange(), renderQueue();
+  if (key === "soundfont" && lib) updateSoundfontList();
+  if (key === "nameOrder" && lib) buildLibrary(), publishLibrary();
+  publishState();
+}
+const settingInputs = []; // each shows its setting in the Settings panel
+function showSettings() {
+  settingInputs.forEach((show) => show());
+  applySettings();
+}
 
 function applyBackground() {
   if (!lib) return bg.configure({ mode: settings.bgMode, scene: settings.scene, cameraId: settings.cameraId });
@@ -179,35 +254,23 @@ function setLyricSetting(key, value) {
   publishState();
 }
 
-/** Small pictures of the animated backgrounds, to pick from. */
+/** The pictures of the animated backgrounds are drawn when that page of Settings opens. */
+let showScene = null;
 function buildSceneTiles() {
-  const box = $("#sceneTiles");
-  if (box.childElementCount) return;
-  box.innerHTML = Object.entries(SCENES).map(([id, s]) => `<button type="button" data-scene="${id}"><canvas width="120" height="68"></canvas><span>${esc(s.name)}</span></button>`).join("") +
-    '<button type="button" data-scene="mix"><div class="mixpic">🎲</div><span>Mix</span></button>';
-  const beat = { level: 0.5, bass: 0.5, kick: 0.5, beats: 3, bands: new Float32Array(32).map((_, i) => 0.75 - i * 0.015 + 0.15 * Math.sin(i * 1.7)) };
-  $$("button[data-scene]", box).forEach((b) => {
-    const c = $("canvas", b), s = SCENES[b.dataset.scene];
-    if (c) {
-      const ctx = c.getContext("2d");
-      try {
-        const st = s.init();
-        for (let t = 8; t < 9; t += 0.1) { ctx.save(); s.draw(ctx, 120, 68, t, st, beat); ctx.restore(); }
-      } catch { /* just no picture */ }
-    }
-    b.classList.toggle("on", b.dataset.scene === settings.scene);
-    b.addEventListener("click", () => {
-      settings.scene = b.dataset.scene;
-      saveSettings();
-      applySettings();
-    });
-  });
+  if (showScene) return;
+  showScene = sceneTiles($("#sceneTiles"), (id) => setSetting("scene", id));
+  showScene(settings.scene);
 }
 
 function bindSettings() {
   const bind = (id, key, { type = "value", num = false, after } = {}) => {
     const el = $(id);
-    el[type === "checked" ? "checked" : "value"] = settings[key];
+    const show = () => {
+      el[type === "checked" ? "checked" : "value"] = settings[key];
+      if (el.selectedIndex === -1) el.selectedIndex = 0; // e.g. a video folder that is gone
+    };
+    show();
+    settingInputs.push(show);
     el.addEventListener(type === "checked" ? "change" : "input", () => {
       let v = type === "checked" ? el.checked : el.value;
       if (num) v = Number(v);
@@ -215,6 +278,7 @@ function bindSettings() {
       saveSettings();
       applySettings();
       after?.(v);
+      publishState();
     });
   };
   bind("#setNameOrder", "nameOrder", { after: () => lib && buildLibrary() });
@@ -232,11 +296,14 @@ function bindSettings() {
   // A file can't be opened inside the Android app, and its folder is chosen on the app's first page.
   $("#rowSfFile").hidden = $("#setPickFolder").hidden = !!window.Android;
   bind("#setTitleCard", "titleCard", { type: "checked" });
-  bind("#setScore", "score", { type: "checked", after: (on) => { if (!on) scorer?.disable(); else if (scorer) scorer.denied = false; publishState(); } });
+  bind("#setScore", "score", { type: "checked", after: scoreChanged });
+  if (!Mic.possible) $("#setScoreHow").textContent = "Heard by the phone or computer that runs the app, with its Remote open";
+  bind("#setClean", "cleanScreen", { type: "checked", after: () => cleanUp() });
   bind("#setCountdown", "countdown", { type: "checked" });
   const keep = $("#setKeepKey");
-  keep.checked = !settings.resetKey;
-  keep.addEventListener("change", () => { settings.resetKey = !keep.checked; saveSettings(); });
+  settingInputs.push(() => (keep.checked = !settings.resetKey));
+  settingInputs[settingInputs.length - 1]();
+  keep.addEventListener("change", () => { settings.resetKey = !keep.checked; saveSettings(); publishState(); });
 
   $("#setSoundfont").addEventListener("change", async (e) => {
     const entry = lib?.soundfonts.find((s) => s.path === e.target.value);
@@ -981,6 +1048,7 @@ function bindQueue() {
     queue.length = 0;
     renderQueue();
   });
+  settingInputs.push(() => ($("#setFair").checked = settings.fairTurns));
   $("#setFair").checked = settings.fairTurns;
   $("#setFair").addEventListener("change", (e) => setFair(e.target.checked));
   $$("[data-queue-tab]").forEach((b) => b.addEventListener("click", () => setQueueTab(b.dataset.queueTab)));
@@ -1009,7 +1077,7 @@ async function playNext() {
 
 function stopAll() {
   playToken++;
-  scorer?.stop();
+  scorer.stop();
   $("#scoreCard").hidden = true;
   engine.stop();
   now = null;
@@ -1034,7 +1102,7 @@ function songFailed(e, token) {
 
 async function startSong(song) {
   bg.newSong();
-  scorer?.stop();
+  scorer.stop();
   $("#scoreCard").hidden = true;
   const token = ++playToken;
   engine.stop();
@@ -1146,14 +1214,31 @@ engine.onEnded = () => {
 };
 
 // ---------------------------------------------------------------- singing score
-let scorer = null;
+// Only the device that runs the app listens, so it is the same microphone for every singer. When that
+// device shows the karaoke itself, it listens here; else its remote does (phone-mic.js) and sends what it heard.
+let mic = null;
+const scorer = new Scorer();
+let phoneHint = false; // told once how to get a score
 async function startScore(token) {
-  scorer?.stop();
+  scorer.stop();
   if (!settings.score || !engine.song || !engine.melodyChannels.length) return;
-  scorer ??= new Scorer(engine.ctx);
-  const wasDenied = scorer.denied;
-  if (!scorer.possible) return; // e.g. a TV browser over Wi-Fi: browsers only allow a mic on the device itself
-  if (!(await scorer.enable())) {
+  const notes = melodyNotes(engine.song, engine.melodyChannels);
+  if (!Mic.possible) { // a TV or laptop on the Wi-Fi address
+    if (!remote.available) return;
+    scorer.startFar(notes);
+    scorer.from = live.n;
+    scorer.song = now?.song;
+    publishState(); // asks the phone to listen
+    if (!phoneHint) setTimeout(() => {
+      if (token !== playToken || !scorer.on || scorer.far?.length || !engine.beating) return;
+      phoneHint = true;
+      toast("For a score, open Remote on the device that runs the app.");
+    }, 9000);
+    return;
+  }
+  mic ??= new Mic(engine.ctx);
+  const wasDenied = mic.denied;
+  if (!(await mic.enable())) {
     if (!wasDenied) {
       settings.score = $("#setScore").checked = false; // don't ask again at every start
       saveSettings();
@@ -1162,17 +1247,32 @@ async function startScore(token) {
     }
     return;
   }
+  if (!settings.score) return mic.disable(); // turned off while the question was open
   if (token !== playToken) return;
-  scorer.start(melodyNotes(engine.song, engine.melodyChannels), () => ({ t: engine.currentTime, key: engine.key, playing: engine.beating }));
+  scorer.start(notes, mic, () => ({ t: engine.currentTime, key: engine.key, playing: engine.beating }));
   scorer.song = now?.song;
+}
+/** What the phone that runs the app heard: [song time, loudness, pitch], about once a second. */
+function hearPhone({ id, heard }) {
+  const [screen, n] = String(id).split("-");
+  if (screen !== live.screen || !(Number(n) >= scorer.from) || !Array.isArray(heard)) return; // from the song before
+  for (const [t, rms, f] of heard) if ([t, rms, f].every(Number.isFinite)) scorer.hear(t, engine.key, rms, f);
+}
+function scoreChanged() {
+  if (mic) mic.denied = false; // asked for again
+  if (!settings.score) {
+    scorer.stop();
+    mic?.disable();
+  }
+  publishState();
 }
 
 /** At a song's natural end: shows the score card. Returns true if it did. */
 function showScore() {
-  if (!scorer?._timer || !settings.score) return false;
+  if (!scorer.on || !settings.score) return false;
   scorer.stop();
   const r = scorer.result();
-  if (!r) return false;
+  if (!r) return publishState(), false;
   const song = scorer.song;
   const card = $("#scoreCard");
   const msg = !r.heard ? "We didn't hear you sing" : r.score >= 95 ? "Superstar! 🌟" : r.score >= 88 ? "Amazing!" : r.score >= 78 ? "Great singing!" : r.score >= 65 ? "Nice job!" : "Keep practicing!";
@@ -1523,10 +1623,43 @@ function setDockHidden(hidden, { save = true, focus = true } = {}) {
   const hadFocus = $("#dock").contains(document.activeElement) || document.activeElement === $("#dockHandle");
   settings.dockHidden = hidden;
   if (save) saveSettings();
-  document.body.classList.toggle("dock-hidden", hidden);
-  $("#dockHandle").hidden = !hidden;
+  placeDock();
   if (focus && hadFocus) (hidden ? $("#dockHandle") : $('#dock [data-act="hideDock"]')).focus();
+}
+function placeDock() {
+  document.body.classList.toggle("dock-hidden", settings.dockHidden || cleanNow);
+  $("#dockHandle").hidden = !settings.dockHidden || cleanNow;
   setTimeout(() => lyricsView.refit(), 400); // after the lyrics move
+}
+
+// Once a phone is the remote, the karaoke screen shows no buttons at all. A touch, a key or the mouse
+// brings them back for a moment, so nobody is stuck when the phone is gone.
+const BUTTONS_MS = 6000;
+let phoneSeen = false, touched = false, cleanNow = false, touchTimer;
+function cleanUp() {
+  const clean = phoneSeen && settings.cleanScreen && !touched && !openName;
+  if (clean === cleanNow) return;
+  cleanNow = clean;
+  if (clean && !isTyping(document.activeElement)) document.activeElement?.blur();
+  document.body.classList.toggle("clean", clean);
+  placeDock();
+}
+function touchScreen() {
+  touched = true;
+  cleanUp();
+  clearTimeout(touchTimer);
+  touchTimer = setTimeout(() => {
+    if (openName || digits) return touchScreen(); // still busy
+    touched = false;
+    cleanUp();
+  }, BUTTONS_MS);
+}
+function bindClean() {
+  // Before anything else hears of it: the buttons are there again when the key or touch does its work.
+  for (const ev of ["pointerdown", "keydown", "wheel"]) document.addEventListener(ev, touchScreen, { capture: true, passive: true });
+  document.addEventListener("pointermove", (e) => {
+    if (e.pointerType === "mouse" && (e.movementX || e.movementY)) touchScreen();
+  }, { passive: true });
 }
 
 function isTyping(el) {
@@ -1725,6 +1858,13 @@ function publishState() {
         melody: settings.melodyGuide,
         interlude: interlude ? interlude.label : null,
         score: settings.score,
+        listen: (scorer.on && !!scorer.far) || undefined, // the phone that runs the app should listen now
+        set: {
+          bgMode: settings.bgMode, scene: settings.scene, bgCategory: settings.bgCategory, shade: settings.shade,
+          quality: settings.quality, soundfont: settings.soundfont || engine.soundfontName, score: settings.score, countdown: settings.countdown,
+          titleCard: settings.titleCard, resetKey: settings.resetKey, cleanScreen: settings.cleanScreen, nameOrder: settings.nameOrder,
+        },
+        have: { videos: lib ? [...lib.bgv.keys()] : [], photos: !!lib?.photos.length, sounds: (lib?.soundfonts || []).map((f) => [f.path, f.name]) },
         lastScore,
         fair: settings.fairTurns,
         top: scores.list.slice(0, 10).map(({ singer, score, title }) => ({ singer, score, title })),
@@ -1746,6 +1886,7 @@ function publishState() {
 
 function publishLibrary() {
   if (!remote.available) return;
+  publishState(); // the remote's Settings list the videos and instruments
   fetch("api/library", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -1784,14 +1925,11 @@ function handleCommand(c) {
     case "lyrics":
       setLyricSetting(String(c.key), c.value);
       break;
-    case "score":
-      settings.score = !!c.value;
-      if (scorer) scorer.denied = false; // asked for again
-      saveSettings();
-      if ($("#setScore")) $("#setScore").checked = settings.score;
-      if (!settings.score) scorer?.disable();
-      toast(`Score ${settings.score ? "on" : "off"}`);
-      publishState();
+    case "set":
+      setSetting(String(c.key), c.value);
+      break;
+    case "rescan":
+      rescan();
       break;
     case "melody":
       setMelody(c.value != null ? c.value : settings.melodyGuide === "off" ? "normal" : "off");
@@ -1839,9 +1977,13 @@ async function refreshRemoteInfo() {
   drawQr($("#remoteQr"), best);
   $("#remoteUrls").innerHTML = (urls.length ? urls : [best]).map(esc).join("<br>");
   $("#remoteStatus").textContent = remote.count ? `${remote.count} phone${remote.count > 1 ? "s" : ""} connected` : "No phones connected yet.";
-  $("#idleRemote").hidden = false;
-  drawQr($("#idleQr"), best);
-  $("#idleRemoteUrl").textContent = best;
+  // The QR code in the corner. Without Wi-Fi there is no address another phone could open.
+  $("#qr").hidden = !urls.length;
+  document.body.classList.toggle("qr", urls.length > 0);
+  if (urls.length && $("#qrUrl").textContent !== best) {
+    drawQr($("#qrCode"), best);
+    $("#qrUrl").innerHTML = `${esc(best.replace("/remote", ""))}<wbr>/remote`; // breaks nicely
+  }
 }
 
 function connectRemote() {
@@ -1857,13 +1999,17 @@ function connectRemote() {
     publishLive(); // also after the server was restarted
   });
   setInterval(publishTime, 200);
+  setInterval(() => remote.available && !document.hidden && refreshRemoteInfo(), 30000); // the Wi-Fi may change
   es.addEventListener("command", (e) => handleCommand(JSON.parse(e.data)));
+  es.addEventListener("mic", (e) => hearPhone(JSON.parse(e.data)));
   es.addEventListener("files", () => refreshLibrary().catch((err) => console.warn("Library refresh failed", err)));
   es.addEventListener("remotes", (e) => {
     remote.count = JSON.parse(e.data).count;
     const chip = $("#hudRemote");
     chip.hidden = !remote.count;
     chip.textContent = `📱 ${remote.count}`;
+    if (remote.count) phoneSeen = true;
+    cleanUp();
     if (openName === "remote") refreshRemoteInfo();
     publishState();
     publishTime(true);
@@ -1879,6 +2025,7 @@ function boot() {
   bindInterlude();
   bindDock();
   bindMedia();
+  bindClean();
   bindKeys();
   bindDrop();
   applySettings();
@@ -1893,7 +2040,7 @@ function boot() {
   $("#idleHint").hidden = matchMedia("(pointer: coarse)").matches;
   requestAnimationFrame(frame);
   engine.init().catch((e) => toast(`Audio engine failed: ${e.message}`, true));
-  initFolder().catch((e) => {
+  loadSettings().catch(() => {}).then(initFolder).catch((e) => {
     console.error(e);
     showSetup();
   }).then(restoreParty);

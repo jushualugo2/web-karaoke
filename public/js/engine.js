@@ -314,17 +314,18 @@ export class Engine {
     const canWorklet = window.isSecureContext && this.ctx.audioWorklet;
     if (canWorklet) {
       try {
-        this.midi = new WorkletMidi();
-        await this.midi.init(this.ctx, onEnded);
+        const midi = new WorkletMidi();
+        await midi.init(this.ctx, onEnded);
+        this.midi = midi; // only now: a phone may already ask for another key or volume
         this.backend = "worklet";
       } catch (e) {
         console.warn("AudioWorklet synth failed, using main-thread synth", e);
-        this.midi = null;
       }
     }
     if (!this.midi) {
-      this.midi = new MainThreadMidi();
-      await this.midi.init(this.ctx, onEnded);
+      const midi = new MainThreadMidi();
+      await midi.init(this.ctx, onEnded);
+      this.midi = midi;
       this.backend = "main-thread";
     }
     this.midi.gain = this.volume;

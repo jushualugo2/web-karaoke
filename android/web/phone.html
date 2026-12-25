@@ -90,6 +90,8 @@
   @media (max-width: 330px) { .connect { flex-direction: column; text-align: center; } .stats { grid-template-columns: repeat(2, 1fr); } }
   .tile.sing { background: linear-gradient(135deg, #ff4f9a, #b44bff); box-shadow: 0 10px 30px rgba(255,79,154,.25); }
   .tile.remote { background: linear-gradient(135deg, #2b6bff, #3ec7ff); box-shadow: 0 10px 30px rgba(62,140,255,.25); }
+  .tile.set { grid-column: 1 / -1; flex-direction: row; gap: 14px; padding: 13px 18px; text-align: left; background: rgba(255,255,255,.07); border: 1px solid rgba(255,255,255,.12); }
+  .tile.set i { font-size: 26px; } .tile.set small { display: block; font-weight: 500; font-size: 13px; opacity: .75; }
 
   /* Library */
   .head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
@@ -186,6 +188,7 @@
   <div class="actions">
     <button class="tile sing" id="openScreen"><i>📺</i>Sing here</button>
     <button class="tile remote" id="openRemote"><i>📱</i>Remote</button>
+    <button class="tile set" id="openSettings"><i>⚙️</i><span>Settings<small>Background, lyrics design, score…</small></span></button>
   </div>
 
   <div class="card">
@@ -318,6 +321,7 @@ const after = () => { lastKey = ""; setTimeout(refresh, 200); };
 
 $("#openScreen").onclick = () => { A?.setFullscreen(true); location.href = "./"; };
 $("#openRemote").onclick = () => { location.href = "remote"; };
+$("#openSettings").onclick = () => { location.href = "remote#settings"; };
 $("#grant").onclick = () => A?.requestStorage();
 $("#create").onclick = () => $("#importItem").click();
 $("#pickFolder").onclick = () => { folderEdited = false; A?.pickFolder("main"); };

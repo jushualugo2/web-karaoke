@@ -14,7 +14,7 @@ npm start
 ```
 
 Then open http://localhost:8080 in **Chrome or Edge** (these remember your folder between visits).
-To use a phone as a remote, connect it to the same Wi-Fi and scan the QR code on the screen
+To use a phone as a remote, connect it to the same Wi-Fi and scan the QR code at the top right of the screen
 (or open the `/remote` address printed in the terminal).
 
 ## Android app (APK)
@@ -24,7 +24,7 @@ To use a phone as a remote, connect it to the same Wi-Fi and scan the QR code on
 1. Copy `WebKaraoke.apk` to the phone and open it. Allow "Install unknown apps" for your file manager when asked.
 2. Open **Web Karaoke**. The first time, it opens the file access screen: turn on "Allow access to manage all files" and go back.
 3. Tap **Import zip** and pick your `WebKaraoke.zip` (see below). It adds the **WebKaraoke** folder to internal storage, with your songs and soundfonts.
-4. The app shows an address and QR code. Open the address on the TV browser, or tap **Karaoke screen on this device**.
+4. The app shows an address and QR code. Open the address on the TV browser, or tap **Sing here** to use the phone itself.
 
 **Access password:** `npm run access-password` sets a password a fresh install must enter before the app does anything
 (no server, no screens). Only a salted hash goes into the app. Rebuild with `npm run apk` after setting it.
@@ -136,6 +136,16 @@ together with the karaoke screen, so the singer can read them from a phone and t
 - The phone's screen stays on while the view is open. The buttons below change the key and the size of the words (each phone has its own size).
 - YouTube songs show only the title, because their words are inside the video. Songs without lyrics show a short note.
 - Use it on phones that opened the remote link. The phone or PC that is the karaoke screen already shows the words.
+
+## Settings, score and the clean screen
+
+The phone or computer that runs the app is in charge:
+
+- **⚙️ Settings** are on its start page, and in the **Controls** tab of its remote: background, lyrics design, sound, score and more. The other phones only have the singing controls. A laptop that runs the server also has them on the karaoke screen (`O`).
+- **The settings are saved there**, not on the TV. Change to another TV or laptop and it looks the same. Only the volume, sound quality and camera belong to each screen. (The computer version keeps them in `.web-karaoke-settings.json` in your home folder.)
+- **It listens for the score**, so every singer has the same microphone. Keep its remote open and its screen on while singing, and put it near the singer; a bar under the title shows when it listens. Only how loud and how high the voice is goes to the karaoke screen, never the sound. If it heard less than half of a song, there is no score. Browsers don't let other phones on the Wi-Fi use their microphone for this.
+- **The karaoke screen shows no buttons** once a phone is the remote. Touch it or press a key to see them for a few seconds. For full screen, press `F` or ⛶ on the TV or laptop itself; browsers don't let a phone do that.
+- **The QR code** stays at the top right, so anyone can join at any time. Lyrics and YouTube's player keep clear of it.
 
 ## Reserved songs and top singers
 

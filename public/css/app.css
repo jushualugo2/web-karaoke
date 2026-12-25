@@ -85,7 +85,6 @@ select, input[type="search"], input[type="text"] {
 #idleStart span { font-size: .6em; font-weight: 600; }
 .waiting #idlePick { font-size: clamp(16px, 2.8vh, 26px); background: rgba(255,255,255,.12); box-shadow: none; }
 .waiting #idlePick::after, .waiting #idleHint { display: none; }
-@media (orientation: landscape) and (max-width: 530px) { #idle.waiting #idleRemote { display: none; } }
 /* music notes drifting up behind the welcome text */
 .notes { position: absolute; top: 0; right: 0; bottom: 0; left: 0; overflow: hidden; pointer-events: none; }
 .notes i { position: absolute; bottom: -12vh; font-style: normal; font-size: clamp(26px, 6vh, 64px); opacity: 0; animation: note 11s linear infinite; }
@@ -95,21 +94,37 @@ select, input[type="search"], input[type="text"] {
 .notes i:nth-child(7) { left: 81%; color: #3ec7ff; animation-delay: 1s; } .notes i:nth-child(8) { left: 92%; color: #ff4f9a; animation-delay: 6.5s; }
 @keyframes note { 0% { transform: translate(0, 0) rotate(-14deg); opacity: 0; } 12% { opacity: .6; } 50% { transform: translate(4vw, -58vh) rotate(16deg); } 85% { opacity: .4; } 100% { transform: translate(-1vw, -118vh) rotate(-10deg); opacity: 0; } }
 #idleHint { font-size: clamp(14px, 2.4vh, 26px); color: #dfe5ff; max-width: 900px; margin: 0; }
-#idleRemote { position: relative; display: flex; gap: 16px; align-items: center; text-align: left; background: rgba(0,0,0,.45); border: 1px solid rgba(255,255,255,.12); padding: 12px 16px; border-radius: 18px; margin-top: 1.5vh; font-size: 15px; }
-#idleRemote b + br + span { color: var(--accent-2); font-weight: 700; }
-#idleRemote canvas { background: #fff; border-radius: 10px; width: 104px; height: 104px; flex: none; }
-#idleRemote > div { min-width: 0; overflow-wrap: anywhere; }
 body:not(.dock-hidden) #idle { bottom: calc(var(--dock-top, 0px) + 4px); }
-/* Short screens: welcome text and QR side by side */
-@media (max-height: 560px) and (orientation: landscape) {
-  #idle { flex-direction: row; gap: 5vw; }
-  #idleRemote { flex-direction: column; text-align: center; max-width: 250px; gap: 8px; font-size: 13px; padding: 10px 14px; }
-  #idleRemote canvas { width: 84px; height: 84px; }
-  body.panel-open #idleRemote { display: none; }
+
+/* ---- QR code: always in the top right corner ----
+   --qr is its size; the names on top, high lyrics, messages and YouTube's player keep clear of it. */
+body { --qr: 0px; --ly-top: 9vh; }
+body.qr { --qr: clamp(72px, 28vh, 320px); }
+body.qr.singing, body.qr.panel-open { --qr: clamp(72px, 20vh, 240px); }
+#qr { position: absolute; z-index: 31; top: calc(10px + env(safe-area-inset-top, 0px)); right: calc(10px + env(safe-area-inset-right, 0px)); display: flex; flex-direction: column; align-items: center; width: max(var(--qr), 150px); text-align: center; text-shadow: 0 1px 4px #000; pointer-events: none; }
+#qr canvas { display: block; width: var(--qr); height: var(--qr); border-radius: 10px; background: #fff; box-shadow: 0 4px 18px rgba(0,0,0,.45); flex: none; }
+#qr div { min-width: 0; margin-top: 8px; font-size: clamp(13px, 2.1vh, 22px); line-height: 1.3; overflow-wrap: anywhere; }
+#qr span { display: block; color: var(--accent-2); font-weight: 700; }
+.singing #qr, .panel-open #qr { width: var(--qr); }
+.singing #qr div, .panel-open #qr div { display: none; }
+body.qr #hud { padding-right: calc(var(--qr) + 24px + env(safe-area-inset-right, 0px)); }
+@media (orientation: landscape) {
+  body.qr #lyrics.pos-top { left: max(calc(var(--ly-side) * 1vw), calc(var(--qr) + 26px)); right: max(calc(var(--ly-side) * 1vw), calc(var(--qr) + 26px)); }
+  body.qr #toast { max-width: calc(100vw - 2 * var(--qr) - 60px); }
 }
-@media (max-width: 520px) {
-  #idleRemote { flex-direction: column; text-align: center; gap: 10px; max-width: 100%; }
-  #idleRemote canvas { width: 120px; height: 120px; }
+@media (orientation: landscape) and (max-width: 700px) {
+  #qr { width: var(--qr); }
+  #qr b { display: none; }
+  body.qr #idle { right: calc(var(--qr) + 14px); }
+}
+@media (orientation: portrait) {
+  body.qr { --qr: clamp(84px, 30vw, 220px); }
+  body.qr.singing { --qr: clamp(72px, 22vw, 170px); }
+  body.qr.singing { --ly-top: calc(var(--qr) + 26px); }
+  body.qr #idle { top: calc(var(--qr) + 14px); }
+  body.qr:not(.singing) #qr { flex-direction: row-reverse; width: auto; left: 12px; text-align: right; }
+  #qr div { margin: 0 12px 0 0; }
+  body.qr #toast { top: calc(var(--qr) + 24px); }
 }
 
 #titleCard {
@@ -131,7 +146,7 @@ body:not(.dock-hidden) #idle { bottom: calc(var(--dock-top, 0px) + 4px); }
   position: absolute; left: 50%; transform: translateX(-50%); bottom: calc(var(--ly-size) * (3.25 + var(--ly-gap)) + 6vh);
   display: flex; gap: 2vh; align-items: center;
 }
-#lyrics.pos-top ~ #countdown, body.ly-top #countdown { bottom: auto; top: calc(var(--ly-size) * (2.85 + var(--ly-gap)) + 8vh); }
+#lyrics.pos-top ~ #countdown, body.ly-top #countdown { bottom: auto; top: calc(var(--ly-size) * (2.85 + var(--ly-gap)) + var(--ly-top) - 1vh); }
 #countdown.placed { transform: none; }
 #countdown .dot { width: 3vh; height: 3vh; border-radius: 50%; background: var(--ly-sung); box-shadow: 0 0 0 3px #000, 0 0 16px var(--ly-sung); }
 #countdown .dot.going { animation: dot-going 1s linear forwards; }
@@ -148,7 +163,7 @@ body:not(.dock-hidden) #idle { bottom: calc(var(--dock-top, 0px) + 4px); }
 #lyrics.pos-bottom { bottom: 9vh; transition: bottom .35s; }
 body:not(.dock-hidden) #lyrics.pos-bottom { bottom: max(calc(9vh + 70px), calc(var(--dock-top, 0px) + 3vh)); }
 #lyrics.pos-center { top: 50%; transform: translateY(-50%); }
-#lyrics.pos-top { top: 9vh; }
+#lyrics.pos-top { top: var(--ly-top); }
 .lyric-line {
   min-height: calc(var(--ly-size) * 1.25); white-space: pre; text-align: center;
   font-family: var(--ly-font); font-size: var(--ly-size); font-weight: var(--ly-weight); line-height: 1.2; letter-spacing: var(--ly-letter, .01em);
@@ -226,6 +241,9 @@ body.panel-open #toast, body.yt #toast { top: auto; bottom: calc(6px + env(safe-
   box-shadow: 0 10px 40px rgba(0,0,0,.35);
 }
 body.dock-hidden #dock { opacity: 0; transform: translateX(-50%) translateY(30px); pointer-events: none; }
+/* A phone is the remote: nothing to press here */
+body.clean { cursor: none; }
+body.clean #skipInterlude, body.clean #idlePick, body.clean #idleStart, body.clean #idleHint { display: none; }
 /* Shown while the bar is hidden: brings it back */
 #dockHandle {
   position: fixed; right: 14px; bottom: calc(12px + env(safe-area-inset-bottom, 0px)); z-index: 25;
@@ -354,22 +372,11 @@ body.dock-hidden #dock { opacity: 0; transform: translateX(-50%) translateY(30px
 .tabs button[aria-selected="true"] { background: linear-gradient(135deg, var(--accent), #b44dff); font-weight: 700; }
 .settings { overflow-y: auto; padding: 12px 16px 20px; flex: 1; -webkit-overflow-scrolling: touch; }
 .settings p { margin: 4px 0; }
-.scenes { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 8px; margin: 8px 0; }
-.scenes button { display: block; padding: 3px; border: 2px solid transparent; border-radius: 13px; background: rgba(255,255,255,.05); font-size: 12px; text-align: center; min-width: 0; }
-.scenes button.on { border-color: #ffd34d; }
-.scenes canvas, .scenes .mixpic { display: block; width: 100%; height: 58px; border-radius: 9px; background: #000; }
-.scenes .mixpic { font-size: 30px; line-height: 58px; background: linear-gradient(135deg, var(--accent), #b44dff, var(--accent-2)); }
-.scenes span { display: block; padding: 4px 0 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .settings .row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 0; flex-wrap: wrap; }
 .settings .row > span { color: #cfd6ee; }
 .settings select { max-width: 60%; }
 .settings .row > input[type="range"] { width: 200px; max-width: 60%; height: 30px; accent-color: var(--accent); }
 .settings input[type="file"] { min-width: 0; flex: 1; max-width: 60%; }
-/* on/off switches */
-.settings input[type="checkbox"], .tools input[type="checkbox"] { -webkit-appearance: none; appearance: none; position: relative; flex: none; width: 50px; height: 28px; margin: 0; border-radius: 99px; background: rgba(255,255,255,.14); cursor: pointer; transition: background .2s; }
-.settings input[type="checkbox"]::after, .tools input[type="checkbox"]::after { content: ""; position: absolute; left: 3px; top: 3px; width: 22px; height: 22px; border-radius: 50%; background: #fff; transition: transform .25s cubic-bezier(.3,1.6,.5,1); }
-.settings input[type="checkbox"]:checked, .tools input[type="checkbox"]:checked { background: linear-gradient(135deg, var(--accent), #b44dff); }
-.settings input[type="checkbox"]:checked::after, .tools input[type="checkbox"]:checked::after { transform: translateX(22px); }
 .settings label.row { flex-wrap: nowrap; }
 .lyric-preview {
   background: linear-gradient(135deg, #1b2a55, #3a1740); border-radius: 14px; padding: 12px; margin: 0 0 14px; overflow: hidden;
@@ -442,6 +449,10 @@ body.dock-hidden .panel { bottom: 16px; }
   body.panel-open #countdown { left: calc((100vw - var(--stage-right)) / 2); }
   body.panel-open #numberEntry { right: var(--stage-right); }
   body.panel-open #hudRight { margin-right: calc(var(--stage-right) - 3vw); }
+  body.qr.panel-open #hudRight { margin-right: calc(var(--stage-right) - 8px); }
+  body.panel-open #qr { right: calc(var(--stage-right) - 8px); }
+  body.qr.panel-open #idle { right: calc(var(--stage-right) + var(--qr) + 10px); }
+  body.qr.panel-open #lyrics.pos-top { left: 2vw; right: calc(var(--stage-right) + var(--qr) + 10px); }
 }
 :root { --panel-w: min(520px, 38vw); }
 @media (orientation: landscape) and (max-width: 1100px) { :root { --panel-w: max(330px, 42vw); } }
@@ -452,6 +463,7 @@ body.dock-hidden .panel { bottom: 16px; }
   body.panel-open #lyrics.pos-top, body.panel-open #lyrics.pos-center, body.panel-open #lyrics.pos-bottom {
     top: calc(52vh + 22px); bottom: auto; transform: none; }
   body.panel-open #titleCard, body.panel-open #idle { top: 52vh; }
+  body.panel-open #qr { display: none; } /* the panel is there now */
 }
 
 /* Phones in landscape: short screen, so a slimmer bar */
@@ -513,20 +525,32 @@ body.yt #numberEntry { top: 0; bottom: auto; height: 116px; padding: 6px 20px; }
 body.yt .ne-label { display: none; }
 body.yt .ne-digits { font-size: 52px; }
 body.yt .ne-song { font-size: 17px; }
+body.yt.qr #numberEntry { right: calc(var(--qr) + 20px); }
 @media (min-width: 900px), (orientation: landscape) and (min-width: 470px) {
   body.yt.panel-open #ytBox { right: var(--stage-right); }
 }
+/* The QR code beside the player on a wide screen, above it on a tall one */
+@media (orientation: landscape) { body.yt.qr #ytBox { right: calc(var(--qr) + 20px); } }
+@media (orientation: landscape) and (min-width: 470px) { body.yt.qr.panel-open #ytBox { right: calc(var(--stage-right) + var(--qr) + 10px); } }
+@media (orientation: landscape) and (max-width: 630px) { /* no room beside a panel */
+  body.qr.panel-open { --qr: 0px; }
+  body.panel-open #qr { display: none; }
+  body.yt.qr.panel-open #ytBox { right: var(--stage-right); }
+}
+@media (orientation: portrait) { body.yt.qr:not(.typing-number) #ytBox { top: calc(var(--qr) + 20px); } }
+@media (orientation: portrait) and (min-width: 900px) { body.yt.qr.panel-open #ytBox { right: var(--stage-right); } }
 /* Tall screens: the player goes under the panel, and is never less than 200 px high (YouTube's minimum) */
 body.yt { --yt-foot: calc(var(--dock-top, 0px) + 6px); }
-body.yt.dock-hidden { --yt-foot: 54px; }
+body.yt.dock-hidden { --yt-foot: max(54px, 6.2vh); } /* room for a message */
 @media (max-width: 899px) and (orientation: portrait), (max-width: 469px) {
   body.yt { --yt-panel: min(52vh, calc(100vh - 222px - var(--yt-foot))); }
   body.yt.panel-open .panel { height: var(--yt-panel); }
-  body.yt.panel-open #ytBox { top: calc(var(--yt-panel) + 14px); }
+  body.yt.panel-open #ytBox, body.yt.qr.panel-open:not(.typing-number) #ytBox { top: calc(var(--yt-panel) + 14px); }
 }
 /* No room for all three: the control bar steps aside while the panel is open */
 @media (orientation: portrait) and (max-height: 600px) {
   body.yt.panel-open { --yt-foot: 6px; }
+  body.yt.panel-open #toast { display: none; }
   body.yt.panel-open #dock, body.yt.panel-open #dockHandle { visibility: hidden; }
 }
 /* Phones on their side: every bit of height for the video; its name is in the queue and on the remote */
@@ -537,8 +561,11 @@ body.yt.dock-hidden { --yt-foot: 54px; }
 /* A long screen leaves room beside the video: the small "show controls" button goes there */
 @media (orientation: landscape) and (max-height: 500px) and (min-aspect-ratio: 19/10) {
   body.yt.dock-hidden { --yt-foot: 4px; }
+  body.yt.dock-hidden #toast { display: none; }
   body.yt.dock-hidden #ytBox { left: 44px; right: 44px; }
   body.yt.dock-hidden.panel-open #ytBox { right: var(--stage-right); }
+  body.yt.qr.dock-hidden #ytBox { left: 0; right: calc(var(--qr) + 20px); }
+  body.yt.qr.dock-hidden.panel-open #ytBox { right: calc(var(--stage-right) + var(--qr) + 10px); }
   body.yt #dockHandle { right: 3px; padding: 9px 11px; }
   body.yt #dockHandle span { display: none; }
 }
@@ -583,11 +610,9 @@ body:not(.dock-hidden) #scoreCard { padding-bottom: var(--dock-top, 0px); }
 @media (orientation: landscape) and (max-width: 530px) { .vlist.narrow .vrow .row-btns button { padding: 6px 8px; } }
 /* Short portrait screens */
 @media (orientation: portrait) and (max-height: 600px) {
-  #idleRemote { display: none; }
   body.panel-open .panel { height: 46vh; }
   body.panel-open #lyrics.pos-top, body.panel-open #lyrics.pos-center, body.panel-open #lyrics.pos-bottom { top: calc(46vh + 16px); }
 }
-@media (orientation: portrait) and (max-width: 340px) { #idleRemote canvas { width: 90px; height: 90px; } #idleRemote { font-size: 13px; } }
 
 /* Nothing playing on a tall screen: no lyrics to keep clear, so panels use the whole height */
 @media (max-width: 899px) and (orientation: portrait), (max-width: 469px) {

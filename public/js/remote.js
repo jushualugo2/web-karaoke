@@ -1,6 +1,7 @@
 // Phone remote: talks to the main screen through the local server.
 import { lyricPanel, FONTS } from "./lyric-panel.js";
 import { LiveView } from "./live.js";
+import { PhoneMic } from "./phone-mic.js";
 import { YouTubeResults, linkedVideo, selectOldLink } from "./youtube.js";
 
 const $ = (s) => document.querySelector(s);
@@ -21,6 +22,9 @@ const singer = () => $("#singer").value.trim();
 // Tells phones apart for fair turns when nobody typed a name. Just a random word, made on this phone.
 let device = localStorage.getItem("wk-device");
 if (!device) localStorage.setItem("wk-device", (device = Math.random().toString(36).slice(2, 12)));
+
+// The remote on the phone or computer that runs the app: it has the settings, and listens for the score.
+const isHost = ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname);
 
 // ------------------------------------------------------------ server
 async function send(cmd) {
@@ -56,7 +60,11 @@ function connect() {
   es.addEventListener("error", () => $("#conn").classList.remove("on"));
   es.addEventListener("library", (e) => loadLibrary(JSON.parse(e.data).version).catch(() => {}));
   es.addEventListener("live", () => live.load());
-  es.addEventListener("time", (e) => live.time(JSON.parse(e.data)));
+  es.addEventListener("time", (e) => {
+    const m = JSON.parse(e.data);
+    live.time(m);
+    phoneMic?.time(m);
+  });
   es.addEventListener("state", (e) => {
     const { history, videos } = state;
     state = JSON.parse(e.data) || {};
@@ -86,8 +94,7 @@ function renderState() {
   if (state.lyrics) live.look({ base: state.lyrics.colorBase, sung: state.lyrics.colorSung, font: (FONTS[state.lyrics.font] || FONTS.party).css, upper: state.lyrics.upper });
   $("#btnPause").textContent = n && !state.paused ? "⏸" : "▶";
   $("#top").classList.toggle("playing", !!n && !state.paused);
-  $("#btnScore span").textContent = state.score ? "On" : "Off";
-  $("#btnScore").setAttribute("aria-pressed", String(!!state.score));
+  phoneMic?.want(!!state.listen);
   showScore(state.lastScore);
   $("#btnInterlude").hidden = !state.interlude;
   if (state.interlude) $("#btnInterlude span").textContent = state.interlude.toLowerCase();
@@ -97,6 +104,7 @@ function renderState() {
   $("#outTempo").textContent = `${Math.round((state.tempo ?? 1) * 100)}%`;
   $("#outVol").textContent = Math.round((state.volume ?? 0.8) * 100);
   renderLyrics(state.lyrics);
+  if (isHost) renderHost();
   $("#btnFair span").textContent = state.fair ? "On" : "Off";
   $("#btnFair").setAttribute("aria-pressed", String(!!state.fair));
   const top = state.top || [];
@@ -155,6 +163,81 @@ function sendLyric(key, value, dragging) {
   clearTimeout(lyTimers[key]);
   lyTimers[key] = setTimeout(() => send({ type: "lyrics", key, value }), dragging ? 90 : 0);
   if (state.lyrics && key in state.lyrics) { state.lyrics[key] = value; syncLyrics(state.lyrics); } // shown at once
+}
+
+// ------------------------------------------------------------ this device runs the app: score and settings
+const MIC_SAYS = { on: "🎤 Listening for the score", denied: "🎤 No microphone, so no score. Tap to allow it", tap: "🎤 Tap to start listening for the score" };
+const phoneMic = !isHost ? null : new PhoneMic({
+  onChange(status) {
+    $("#micBar").hidden = !status;
+    $("#micBar span").textContent = MIC_SAYS[status] || "";
+    $("#micBar").classList.toggle("ask", status === "denied" || status === "tap");
+  },
+  onLevel: (v) => ($("#micBar i").style.transform = `scaleX(${v.toFixed(2)})`),
+});
+
+let showScene = null, hostLists = "", toSettings = isHost && location.hash === "#settings"; // from the app's start page
+function setHost(key, value, dragging) {
+  if (state.set) { state.set[key] = value; renderHost(); } // shown at once
+  clearTimeout(lyTimers[key]);
+  lyTimers[key] = setTimeout(() => send({ type: "set", key, value }), dragging ? 90 : 0);
+}
+function renderHost() {
+  const { set, have } = state;
+  $("#hostAll").hidden = !set;
+  $("#hostNote").textContent = set ? "Only here. The other phones don't have them." : "Open the karaoke screen first, then its settings show here.";
+  if (!set) return;
+  const lists = JSON.stringify(have);
+  if (lists !== hostLists) {
+    hostLists = lists;
+    const options = (list) => list.map(([v, n]) => `<option value="${esc(v)}">${esc(n)}</option>`).join("");
+    $('[data-set="bgCategory"]').innerHTML = options([["", "All"], ...have.videos.map((v) => [v, v])]);
+    $('[data-set="soundfont"]').innerHTML = options(have.sounds);
+  }
+  document.querySelectorAll("#host [data-set]").forEach((el) => {
+    const v = set[el.dataset.set];
+    if (el.classList.contains("seg")) el.querySelectorAll("button").forEach((b) => b.classList.toggle("on", b.dataset.v === v));
+    else if (el.type === "checkbox") el.checked = "not" in el.dataset ? !v : !!v;
+    else if (el !== document.activeElement || el.type !== "range") {
+      el.value = v;
+      if (el.selectedIndex === -1) el.selectedIndex = 0;
+    }
+  });
+  $('[data-set="bgMode"] [data-v="video"]').hidden = !have.videos.length;
+  $('[data-set="bgMode"] [data-v="photo"]').hidden = !have.photos;
+  $("#hostScenes").hidden = set.bgMode !== "scene";
+  $("#hostFolder").hidden = set.bgMode !== "video" || have.videos.length < 2;
+  $("#hostSounds").hidden = have.sounds.length < 2;
+  $("#hostQuality").textContent = set.quality === "auto" && state.sound?.quality ? `(now: ${state.sound.quality})` : "";
+  showScene?.(set.scene);
+  if (toSettings) {
+    toSettings = false;
+    $("#settings").scrollIntoView();
+  }
+}
+function bindHost() {
+  $("#guestNote").hidden = isHost;
+  $("#host").hidden = !isHost;
+  if (!isHost) return;
+  renderHost();
+  $("#micBar").addEventListener("click", () => phoneMic.retry());
+  $("#host").addEventListener("click", (e) => {
+    const b = e.target.closest(".seg[data-set] button");
+    if (b) setHost(b.closest(".seg").dataset.set, b.dataset.v);
+  });
+  document.querySelectorAll("#host input[data-set], #host select[data-set]").forEach((el) => {
+    const key = el.dataset.set;
+    if (el.type === "range") el.addEventListener("input", () => setHost(key, Number(el.value), true));
+    else el.addEventListener("change", () => setHost(key, el.type === "checkbox" ? el.checked !== ("not" in el.dataset) : el.value));
+  });
+}
+/** The pictures are drawn when the settings are first looked at. */
+async function drawScenes() {
+  if (showScene || !isHost) return;
+  showScene = () => {};
+  const { sceneTiles } = await import("./scene-tiles.js");
+  showScene = sceneTiles($("#hostScenes"), (id) => setHost("scene", id));
+  if (state.set) showScene(state.set.scene);
 }
 
 // The score of the song that just ended, once
@@ -281,6 +364,7 @@ function openTab(name) {
   document.querySelectorAll("#tabs button").forEach((x) => x.classList.toggle("on", x.dataset.tab === name));
   document.querySelectorAll(".tab").forEach((t) => (t.hidden = t.id !== `tab-${name}`));
   if (name === "youtube") ytResults.open();
+  if (name === "controls") drawScenes();
 }
 
 // Number pad
@@ -293,7 +377,7 @@ function updatePad() {
 
 function bind() {
   syncLyrics = lyricPanel($("#lyricControls"), sendLyric);
-  $("#btnScore").addEventListener("click", () => send({ type: "score", value: !state.score }));
+  bindHost();
   $("#singer").value = localStorage.getItem("wk-singer") || "";
   $("#singer").addEventListener("input", () => localStorage.setItem("wk-singer", singer()));
   $("#listMode").addEventListener("click", (e) => {
@@ -392,6 +476,10 @@ function bind() {
 bind();
 search();
 connect();
+if (toSettings) {
+  openTab("controls");
+  $("#settings").scrollIntoView();
+}
 const shared = /^#link=(.+)/.exec(location.hash);
 if (shared) {
   history.replaceState(null, "", location.pathname);

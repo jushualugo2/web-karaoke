@@ -1,44 +1,43 @@
-// Singing score: listens through the microphone, finds the pitch being sung and compares it
-// with the song's melody notes. Octaves don't count (a man singing a woman's song an octave
-// lower is singing the right notes), and half a semitone either way is in tune.
+// Singing score: the microphone finds the pitch being sung, and it is compared with the song's
+// melody notes. Octaves don't count (a man singing a woman's song an octave lower is singing the
+// right notes), and half a semitone either way is in tune.
 
-const RATE = 20; // checks per second
+export const RATE = 20; // checks per second
 
-export class Scorer {
+/** This device's microphone: how loud it is, and the pitch being sung. Nothing is recorded. */
+export class Mic {
   constructor(ctx) {
     this.ctx = ctx;
     this.stream = null;
     this.analyser = null;
     this.denied = false;
-    this.notes = []; // [{ s, e, p }] melody notes, seconds, sorted by start
     this._buf = null;
-    this._timer = 0;
-    this.reset();
-  }
-
-  get ready() {
-    return !!this.analyser;
   }
 
   /** Browsers only offer the microphone on the device itself or over https. */
-  get possible() {
+  static get possible() {
     return !!navigator.mediaDevices?.getUserMedia;
   }
 
   /** Asks for the microphone once. Resolves true if it can listen. */
   async enable() {
     if (this.analyser) return true;
-    if (this.denied || !this.possible) return false;
+    if (this.denied || !Mic.possible) return false;
     try {
-      this.stream = await navigator.mediaDevices.getUserMedia({
+      // One question at a time, also when the next song starts while it is still open.
+      this._asking ??= navigator.mediaDevices.getUserMedia({
         // All voice processing off: echo cancelling makes Android switch to "phone call" sound,
         // which plays the music quietly through the wrong speaker on many phones.
         audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
       });
+      this.stream = await this._asking;
     } catch {
       this.denied = true;
       return false;
+    } finally {
+      this._asking = null;
     }
+    if (this.analyser) return true;
     const src = this.ctx.createMediaStreamSource(this.stream);
     this.analyser = this.ctx.createAnalyser();
     this.analyser.fftSize = 2048;
@@ -48,98 +47,24 @@ export class Scorer {
   }
 
   disable() {
-    this.stop();
     this.stream?.getTracks().forEach((t) => t.stop());
     this.stream = null;
     this.analyser = null;
   }
 
-  reset() {
-    this.expected = 0; // checks where the melody had a note
-    this.voiced = 0; // ... and a voice was heard
-    this.hits = 0; // ... and it was in tune (partial credit near misses)
-    this.floor = 0; // how loud the room is while nobody should be singing (the music itself)
-  }
-
-  /** Starts scoring a song. `notes` from melodyNotes(); `clock()` gives { t, key, playing }. */
-  start(notes, clock) {
-    this.stop();
-    this.reset();
-    this.notes = notes;
-    if (!this.analyser || !notes.length) return;
-    this._timer = setInterval(() => {
-      const c = clock();
-      if (c.playing) this._check(c.t, c.key);
-    }, 1000 / RATE);
-  }
-
-  stop() {
-    clearInterval(this._timer);
-    this._timer = 0;
-  }
-
-  /** { score 0..100, heard } or null when there was too little melody to judge. */
-  result() {
-    if (this.expected < RATE * 8) return null; // under 8 s of melody played
-    const part = this.voiced / this.expected;
-    if (part < 0.08) return { heard: false, score: 0 };
-    const acc = this.hits / this.voiced;
-    const score = Math.round(Math.min(100, 40 + 38 * acc + 22 * Math.min(1, part * 1.4)));
-    return { heard: true, score, accuracy: acc, singing: part };
-  }
-
-  _noteAt(t) {
-    const n = this.notes;
-    let lo = 0, hi = n.length - 1, found = null;
-    while (lo <= hi) {
-      const mid = (lo + hi) >> 1;
-      if (n[mid].s <= t) { found = mid; lo = mid + 1; } else hi = mid - 1;
-    }
-    // the latest note that started; also allow the one before if it still sounds
-    for (let i = found; i != null && i >= 0 && i >= found - 2; i--) if (t < n[i].e) return n[i];
-    return null;
-  }
-
-  /** No melody for a good second on either side. */
-  _inBreak(t) {
-    return !this.notes.some((n) => n.s < t + 1.2 && n.e > t - 1.2);
-  }
-
-  _check(t, key) {
-    const note = this._noteAt(t);
-    if (!note) {
-      // The speaker is heard too: learn its level in the breaks, so only a voice above it counts.
-      // Not in the short gaps between notes, where the voice carries on.
-      if (!this._inBreak(t)) return;
-      const rms = this._listen();
-      this.floor = !this.floor || rms < this.floor ? rms * 0.5 + this.floor * 0.5 : this.floor * 0.97 + rms * 0.03;
-      return;
-    }
-    this.expected++;
-    const f = this._pitch();
-    if (!f) return;
-    this.voiced++;
-    const sung = 69 + 12 * Math.log2(f / 440);
-    let d = (sung - (note.p + key)) % 12;
-    if (d > 6) d -= 12;
-    if (d < -6) d += 12;
-    d = Math.abs(d);
-    if (d <= 0.6) this.hits++;
-    else if (d <= 1.3) this.hits += 0.5;
-  }
-
-  _listen() {
+  /** What is heard right now: rms is the loudness, f the pitch in Hz (0 when quiet or unclear). */
+  read() {
     const buf = this._buf;
     this.analyser.getFloatTimeDomainData(buf);
     let sum = 0;
     for (let i = 0; i < buf.length; i++) sum += buf[i] * buf[i];
-    return Math.sqrt(sum / buf.length);
+    const rms = Math.sqrt(sum / buf.length);
+    return { rms, f: rms < 0.008 ? 0 : this._pitch() };
   }
 
-  /** The sung pitch in Hz, or 0 when quiet or unclear. YIN on a 4x decimated signal. */
+  /** YIN on a 4x decimated signal. */
   _pitch() {
     const buf = this._buf;
-    if (this._listen() < Math.max(0.008, this.floor * 1.25)) return 0;
     const D = 4, n = buf.length / D, x = this._x || (this._x = new Float32Array(n));
     for (let i = 0; i < n; i++) x[i] = (buf[i * D] + buf[i * D + 1] + buf[i * D + 2] + buf[i * D + 3]) / 4;
     const sr = this.ctx.sampleRate / D;
@@ -162,6 +87,118 @@ export class Scorer {
       }
     }
     return 0;
+  }
+}
+
+/** Compares what was heard with the melody: notes from melodyNotes(). */
+export class Judge {
+  constructor(notes) {
+    this.notes = notes;
+    let end = 0;
+    this.ends = notes.map((n) => (end = Math.max(end, n.e))); // when all notes up to this one are over
+    this.expected = 0; // checks where the melody had a note
+    this.voiced = 0; // ... and a voice was heard
+    this.hits = 0; // ... and it was in tune (partial credit near misses)
+    this.floor = 0; // how loud the room is while nobody should be singing (the music itself)
+    this.met = new Set(); // the notes that came by while listening
+  }
+
+  /** One check: the song time and key, the loudness and the pitch. */
+  check(t, key, rms, f) {
+    const n = this.notes;
+    let lo = 0, hi = n.length - 1, last = -1; // the latest note that started
+    while (lo <= hi) {
+      const mid = (lo + hi) >> 1;
+      if (n[mid].s <= t) { last = mid; lo = mid + 1; } else hi = mid - 1;
+    }
+    let at = -1;
+    for (let i = last; i >= 0 && i >= last - 2 && at < 0; i--) if (t < n[i].e) at = i; // or one before, if it still sounds
+    if (at < 0) {
+      // The speaker is heard too: learn its level in the breaks (no melody for a good second on
+      // either side), so only a voice above it counts. Not in the short gaps between notes, where the voice carries on.
+      if (n[last + 1]?.s < t + 1.2 || this.ends[last] > t - 1.2) return;
+      this.floor = !this.floor || rms < this.floor ? rms * 0.5 + this.floor * 0.5 : this.floor * 0.97 + rms * 0.03;
+      return;
+    }
+    this.expected++;
+    this.met.add(at);
+    if (!f || rms < this.floor * 1.25) return;
+    this.voiced++;
+    let d = (69 + 12 * Math.log2(f / 440) - (n[at].p + key)) % 12;
+    if (d > 6) d -= 12;
+    if (d < -6) d += 12;
+    d = Math.abs(d);
+    if (d <= 0.6) this.hits++;
+    else if (d <= 1.3) this.hits += 0.5;
+  }
+
+  /** { score 0..100, heard } or null when there was too little melody to judge. */
+  result() {
+    if (this.expected < RATE * 8) return null; // under 8 s of melody played
+    const part = this.voiced / this.expected;
+    if (part < 0.08) return { heard: false, score: 0 };
+    const acc = this.hits / this.voiced;
+    const score = Math.round(Math.min(100, 40 + 38 * acc + 22 * Math.min(1, part * 1.4)));
+    return { heard: true, score, accuracy: acc, singing: part };
+  }
+}
+
+/**
+ * Scores one song, heard by this device's microphone or by the phone that runs the app.
+ * That phone sends its checks over Wi-Fi, and a TV plays the music a bit late: how late isn't known,
+ * so the delay that fits the singing best is used.
+ */
+const DELAYS = [0, 0.1, 0.2, 0.3, 0.4, 0.5];
+export class Scorer {
+  constructor() {
+    this.on = false;
+    this.far = null; // the phone's checks: [t, key, rms, f]
+    this._timer = 0;
+  }
+
+  /** Listens with this device's microphone. `clock()` gives { t, key, playing }. */
+  start(notes, mic, clock) {
+    this.stop();
+    this.far = null;
+    this.judge = new Judge(notes);
+    if (!mic.analyser || !notes.length) return;
+    this.on = true;
+    this._timer = setInterval(() => {
+      const c = clock();
+      if (!c.playing) return;
+      const { rms, f } = mic.read();
+      this.judge.check(c.t, c.key, rms, f);
+    }, 1000 / RATE);
+  }
+
+  /** The phone that runs the app listens: its checks come in with hear(). */
+  startFar(notes) {
+    this.stop();
+    this.notes = notes;
+    this.far = [];
+    this.on = notes.length > 0;
+  }
+  hear(t, key, rms, f) {
+    if (this.on && this.far && this.far.length < RATE * 1800) this.far.push([t, key, rms, f]);
+  }
+
+  stop() {
+    clearInterval(this._timer);
+    this._timer = 0;
+    this.on = false;
+  }
+
+  /** As Judge.result(). A phone that missed half of the melody gives no score: that wouldn't be fair. */
+  result() {
+    if (!this.far) return this.judge?.result() || null;
+    let best = null;
+    for (const late of DELAYS) {
+      const j = new Judge(this.notes);
+      for (const [t, key, rms, f] of this.far) j.check(t - late, key, rms, f);
+      const r = j.met.size * 2 >= this.notes.length ? j.result() : null;
+      if (r && (!best || r.score > best.score)) best = r;
+    }
+    return best;
   }
 }
 

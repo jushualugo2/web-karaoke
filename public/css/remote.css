@@ -71,9 +71,24 @@ main { flex: 1; overflow: hidden; display: flex; flex-direction: column; }
 .stepper output { text-align: center; font-size: 26px; font-weight: 800; font-variant-numeric: tabular-nums; }
 .link { background: none; border: 0; color: var(--accent-2); padding: 8px 0 0; }
 .row2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
-#lyrCtl { padding-bottom: 24px; }
-#lyrCtl > summary { padding: 0 0 12px; }
-#lyrCtl > summary h3 { display: inline; }
+.ctl .full { width: 100%; }
+#host details.ctl > summary { padding: 0; } #host details.ctl[open] > summary { padding-bottom: 12px; }
+#host details.ctl > summary h3 { display: inline; }
+#host h2 { margin: 0; padding: 20px 16px 0; font: 800 22px/1.3 "Baloo 2", system-ui, sans-serif; }
+#host .muted { margin: 0 0 8px; color: var(--muted); font-size: 14px; } #host > .muted { padding: 0 16px; }
+#host em { font-style: normal; color: var(--text); }
+/* one row of backgrounds, to swipe through */
+#hostScenes { display: flex; overflow-x: auto; margin: 10px -16px 0; padding: 0 16px 6px; -webkit-overflow-scrolling: touch; }
+#hostScenes button { flex: 0 0 104px; margin-right: 8px; color: var(--text); }
+.pick { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 10px 0; }
+.pick > span { min-width: 0; } .pick small { display: block; color: var(--muted); font-size: 13px; line-height: 1.3; }
+.pick select { max-width: 60%; min-width: 0; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--line); background: var(--card); font-size: 16px; }
+.pick input[type="range"] { flex: 1; min-width: 0; max-width: 60%; height: 30px; accent-color: var(--accent); }
+
+/* This device listens for the score */
+#micBar { position: relative; overflow: hidden; flex: none; padding: 6px 12px; border: 0; border-radius: 0; background: rgba(7,10,20,.55); font-size: 14px; font-weight: 600; }
+#micBar i { position: absolute; left: 0; bottom: 0; width: 100%; height: 3px; transform: scaleX(0); transform-origin: 0 50%; background: linear-gradient(90deg, #4ade80, #ffd34d); transition: transform .1s linear; }
+#micBar.ask { background: #ffd34d; color: #2a1240; } #micBar.ask i { display: none; }
 
 #tabs { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); border-top: 1px solid var(--line); background: #0b1024; padding-bottom: env(safe-area-inset-bottom); }
 #tabs button { background: none; border: 0; border-radius: 0; display: flex; flex-direction: column; align-items: center; gap: 2px; font-size: 12px; color: var(--muted); padding: 8px 0 10px; position: relative; }

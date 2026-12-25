@@ -177,6 +177,17 @@ let libraryGz = null;
 let libraryDigits = 0;
 let playerState = {}; // now playing, queue, key, volume ... posted by the main screen
 let liveSong = {}; // words of the song that is on, for the Live view
+
+// The karaoke screen's settings, kept here so that every screen looks the same.
+const settingsFile = path.join(os.homedir(), ".web-karaoke-settings.json");
+let screenSettings = {};
+try {
+  screenSettings = JSON.parse(fs.readFileSync(settingsFile, "utf8"));
+} catch {
+  /* nothing saved yet */
+}
+/** A request from this computer itself. */
+const isLocal = (req) => ["127.0.0.1", "::1", "::ffff:127.0.0.1"].includes(req.socket.remoteAddress);
 const screens = new Set(); // SSE clients: main screens
 const remotes = new Set(); // SSE clients: phone remotes
 
@@ -342,6 +353,24 @@ const server = http.createServer(async (req, res) => {
     if (p === "/api/time" && req.method === "POST") {
       send(remotes, "time", await readBody(req, 4096));
       return json(res, 200, { ok: true });
+    }
+
+    // The device that runs the server listens for the score; nobody else's microphone counts.
+    if (p === "/api/mic" && req.method === "POST") {
+      if (!isLocal(req)) return json(res, 403, { error: "Only the device that runs the app listens." });
+      send(screens, "mic", await readBody(req, 64 * 1024));
+      return json(res, 200, { ok: true });
+    }
+
+    if (p === "/api/settings") {
+      if (req.method === "POST") {
+        const s = await readBody(req, 64 * 1024);
+        if (!s || typeof s !== "object" || Array.isArray(s)) return json(res, 400, { error: "Bad settings" });
+        screenSettings = s;
+        fs.writeFile(settingsFile, JSON.stringify(s), () => {});
+        return json(res, 200, { ok: true });
+      }
+      return json(res, 200, screenSettings);
     }
 
     if (p === "/api/library") {

@@ -3,6 +3,7 @@ package com.webkaraoke.app;
 import android.content.res.AssetManager;
 
 import org.json.JSONArray;
+import org.json.JSONException;
 import org.json.JSONObject;
 
 import java.io.BufferedInputStream;
@@ -106,9 +107,12 @@ public class KaraokeServer {
     private volatile String state = "{}";
     private volatile int port;
 
-    KaraokeServer(AssetManager assets, File songDir, YouTube youtube) {
+    private final YouTube.Store settings; // the karaoke screen's settings, so that every screen looks the same
+
+    KaraokeServer(AssetManager assets, File songDir, YouTube youtube, YouTube.Store settings) {
         this.assets = assets;
         this.youtube = youtube;
+        this.settings = settings;
         this.songDir = songDir;
     }
 
@@ -338,6 +342,31 @@ public class KaraokeServer {
         if (path.equals("/api/time") && method.equals("POST")) {
             broadcast(remotes, "time", new String(body, UTF8).trim());
             sendJson(out, 200, "{\"ok\":true}");
+            return;
+        }
+        // The phone that runs the app listens for the score; nobody else's microphone counts.
+        if (path.equals("/api/mic") && method.equals("POST")) {
+            if (!s.getInetAddress().isLoopbackAddress()) {
+                sendJson(out, 403, "{\"error\":\"Only the phone that runs the app listens.\"}");
+                return;
+            }
+            broadcast(screens, "mic", new String(body, UTF8).trim());
+            sendJson(out, 200, "{\"ok\":true}");
+            return;
+        }
+        if (path.equals("/api/settings")) {
+            if (!method.equals("POST")) {
+                String saved = settings.get();
+                sendJson(out, 200, saved.isEmpty() ? "{}" : saved);
+                return;
+            }
+            try {
+                if (body.length > 64 * 1024) throw new JSONException("too long");
+                settings.set(new JSONObject(new String(body, UTF8)).toString());
+                sendJson(out, 200, "{\"ok\":true}");
+            } catch (JSONException e) {
+                sendJson(out, 400, "{\"error\":\"Bad settings\"}");
+            }
             return;
         }
         if (path.equals("/api/library")) {

@@ -23,6 +23,7 @@
   <button id="btnPause" class="round" aria-label="Play or pause">▶</button>
   <button id="btnSkip" class="round" aria-label="Next song">⏭</button>
 </header>
+<button id="micBar" hidden><span></span><i></i></button>
 <button id="btnInterlude" hidden>⏩ Skip <span>interlude</span></button>
 
 <section id="live" aria-label="Live lyrics" hidden>
@@ -111,14 +112,42 @@
       <h3>♪ Melody guide</h3>
       <div class="seg" id="melodySeg"><button data-v="off">Off</button><button data-v="soft">Soft</button><button data-v="normal">Normal</button><button data-v="loud">Loud</button></div>
     </div>
-    <div class="ctl row2">
-      <button data-c="restart">⏮ Start over</button>
-      <button id="btnScore" aria-pressed="false">🏆 Score: <span>On</span></button>
+    <div class="ctl"><button class="full" data-c="restart">⏮ Start over</button></div>
+    <p class="info" id="guestNote">The settings are on the phone or computer that runs the app.</p>
+
+    <div id="host" hidden>
+      <h2 id="settings">⚙️ Settings</h2>
+      <p class="muted" id="hostNote">Only here. The other phones don't have them.</p>
+      <div id="hostAll" hidden>
+      <details class="ctl" open>
+        <summary><h3>🌄 Background</h3></summary>
+        <div class="seg" data-set="bgMode"><button data-v="scene">Animated</button><button data-v="video">Videos</button><button data-v="photo">Photos</button><button data-v="none">Plain</button></div>
+        <div class="scenes" id="hostScenes"></div>
+        <label class="pick" id="hostFolder"><span>Video folder</span><select data-set="bgCategory"></select></label>
+        <label class="pick"><span>Darken</span><input data-set="shade" type="range" min="0" max="0.8" step="0.05"></label>
+      </details>
+      <details class="ctl" id="lyrCtl">
+        <summary><h3>✨ Lyrics design</h3></summary>
+        <div id="lyricControls"></div>
+      </details>
+      <details class="ctl">
+        <summary><h3>🔊 Sound and songs</h3></summary>
+        <p class="muted">Sound quality <em id="hostQuality"></em></p>
+        <div class="seg" data-set="quality"><button data-v="auto">Auto</button><button data-v="best">Best</button><button data-v="balanced">Balanced</button><button data-v="light">Light</button></div>
+        <label class="pick" id="hostSounds"><span>Instruments</span><select data-set="soundfont"></select></label>
+        <label class="pick"><span>File names are</span><select data-set="nameOrder"><option value="title-artist">Title - Artist</option><option value="artist-title">Artist - Title</option></select></label>
+        <button class="full" data-c="rescan">↻ Look for new songs</button>
+      </details>
+      <details class="ctl" open>
+        <summary><h3>📺 Karaoke screen</h3></summary>
+        <label class="pick"><span>Score after each song<small>This device listens while its remote is open</small></span><input data-set="score" type="checkbox"></label>
+        <label class="pick"><span>No buttons on the screen<small>A touch or key there shows them for a moment</small></span><input data-set="cleanScreen" type="checkbox"></label>
+        <label class="pick"><span>Countdown before singing</span><input data-set="countdown" type="checkbox"></label>
+        <label class="pick"><span>Show the title first</span><input data-set="titleCard" type="checkbox"></label>
+        <label class="pick"><span>Keep key and tempo for the next song</span><input data-set="resetKey" data-not type="checkbox"></label>
+      </details>
+      </div>
     </div>
-    <details class="ctl" id="lyrCtl" open>
-      <summary><h3>✨ Lyrics design</h3></summary>
-      <div id="lyricControls"></div>
-    </details>
   </section>
 </main>
 
