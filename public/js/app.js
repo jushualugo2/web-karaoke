@@ -96,7 +96,7 @@ engine.setVolume(settings.volume);
 
 // ================================================================ toast / busy
 let toastTimer;
-function toast(msg, isError = false) {
+function toast(msg, isError = false, ms = isError ? 5000 : 2800) {
   if (booting) { // nobody would see it now
     if (!bootToast?.[1]) bootToast = [msg, isError];
     return;
@@ -106,7 +106,7 @@ function toast(msg, isError = false) {
   el.classList.toggle("error", isError);
   el.classList.add("show");
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => el.classList.remove("show"), isError ? 5000 : 2800);
+  toastTimer = setTimeout(() => el.classList.remove("show"), ms);
 }
 function busy(msg) {
   if (booting) return msg && bootSay(msg, bootPart + 0.08);
@@ -1342,7 +1342,11 @@ function showScore(next) {
   if (!scorer.on || !settings.score) return false;
   scorer.stop();
   const r = scorer.result();
-  if (!r) return publishState(), false;
+  if (!r) {
+    publishState();
+    if (scorer.far) toast(scorer.far.length ? "No score: the device that runs the app heard too little. Keep Remote open there, with the screen on." : "No score: the device that runs the app wasn't listening. Open Remote there.", false, 8000);
+    return false;
+  }
   const song = scorer.song, card = $("#scoreCard"), num = $(".sc-num", card), me = ++scoreRun;
   const later = (ms, f) => setTimeout(() => me === scoreRun && f(), ms);
   $(".sc-msg", card).textContent = !r.heard ? "We didn't hear you sing" : r.score >= 95 ? "Superstar! 🌟" : r.score >= 88 ? "Amazing!" : r.score >= 78 ? "Great singing!" : r.score >= 65 ? "Nice job!" : "Keep practicing!";
@@ -1602,6 +1606,12 @@ const actions = {
   },
   skip() {
     if (!now) return;
+    const last = lyricsView.lines[lyricsView.lines.length - 1], t = engine.currentTime, token = playToken;
+    if (scorer.on && (scorer.over(t) || t >= last?.end)) { // only the ending music is left: the song counts as sung
+      engine.stop();
+      if (!showScore(() => token === playToken && playNext())) playNext();
+      return;
+    }
     toast(queue.length ? `Next: ${songLabel(queue[0])}` : "Stopped");
     playNext();
   },

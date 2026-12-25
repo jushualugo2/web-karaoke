@@ -164,6 +164,7 @@ export class Scorer {
   start(notes, mic, clock) {
     this.stop();
     this.far = null;
+    this.notes = notes;
     this.judge = new Judge(notes);
     if (!mic.analyser || !notes.length) return;
     this.on = true;
@@ -181,6 +182,10 @@ export class Scorer {
     this.notes = notes;
     this.far = [];
     this.on = notes.length > 0;
+    // Some melodies have two notes at a time, and only one of them can be met: count those that can.
+    const all = new Judge(notes), end = all.ends[notes.length - 1] || 0;
+    for (let t = 0; t < end; t += 1 / RATE) all.check(t, 0, 0, 0);
+    this.possible = all.met.size;
   }
   hear(t, key, rms, f) {
     if (this.on && this.far && this.far.length < RATE * 1800) this.far.push([t, key, rms, f]);
@@ -192,6 +197,12 @@ export class Scorer {
     this.on = false;
   }
 
+  /** True when (nearly) all of the melody is over: only the ending music is left. */
+  over(t) {
+    const n = this.notes || [];
+    return n.length > 0 && t >= n[Math.ceil(n.length * 0.95) - 1].e;
+  }
+
   /** As Judge.result(). A phone that missed half of the melody gives no score: that wouldn't be fair. */
   result() {
     if (!this.far) return this.judge?.result() || null;
@@ -199,7 +210,7 @@ export class Scorer {
     for (const late of DELAYS) {
       const j = new Judge(this.notes);
       for (const [t, key, rms, f] of this.far) j.check(t - late, key, rms, f);
-      const r = j.met.size * 2 >= this.notes.length ? j.result() : null;
+      const r = j.met.size * 2 >= this.possible ? j.result() : null;
       if (r && (!best || r.score > best.score)) best = r;
     }
     return best;
