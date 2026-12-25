@@ -26,7 +26,9 @@ import java.nio.charset.Charset;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -109,10 +111,14 @@ public class KaraokeServer {
 
     private final YouTube.Store settings; // the karaoke screen's settings, so that every screen looks the same
 
-    KaraokeServer(AssetManager assets, File songDir, YouTube youtube, YouTube.Store settings) {
+    private final YouTube.Store scores; // the top singers, so that every screen has the same list
+    private final Object scoresLock = new Object();
+
+    KaraokeServer(AssetManager assets, File songDir, YouTube youtube, YouTube.Store settings, YouTube.Store scores) {
         this.assets = assets;
         this.youtube = youtube;
         this.settings = settings;
+        this.scores = scores;
         this.songDir = songDir;
     }
 
@@ -366,6 +372,34 @@ public class KaraokeServer {
                 sendJson(out, 200, "{\"ok\":true}");
             } catch (JSONException e) {
                 sendJson(out, 400, "{\"error\":\"Bad settings\"}");
+            }
+            return;
+        }
+        // Screens hand over new scores here; all of them get the new list as a "scores" event.
+        if (path.equals("/api/scores")) {
+            if (!method.equals("POST")) {
+                sendJson(out, 200, savedScores());
+                return;
+            }
+            // JSON only: other web sites can't send that here without permission.
+            String type = headers.get("content-type");
+            try {
+                if (type == null || !type.toLowerCase(Locale.ROOT).startsWith("application/json") || body.length > 64 * 1024) {
+                    throw new JSONException("not allowed");
+                }
+                JSONObject o = new JSONObject(new String(body, UTF8));
+                boolean clear = o.optBoolean("clear");
+                JSONArray add = clear ? new JSONArray() : o.getJSONArray("add");
+                synchronized (scoresLock) { // two screens may finish the same song together
+                    String saved = savedScores();
+                    JSONArray old = clear || saved.equals("null") ? new JSONArray() : new JSONArray(saved);
+                    String list = bestScores(old, add).toString();
+                    scores.set(list);
+                    broadcast(screens, "scores", list);
+                }
+                sendJson(out, 200, "{\"ok\":true}");
+            } catch (JSONException e) {
+                sendJson(out, 400, "{\"error\":\"Bad scores\"}");
             }
             return;
         }
@@ -712,6 +746,47 @@ public class KaraokeServer {
 
     // ------------------------------------------------------------------ events
 
+    /** The list as JSON, or null when there never was one: then a screen that still has a list hands it over. */
+    private String savedScores() {
+        String s = scores.get();
+        return s.isEmpty() ? "null" : s;
+    }
+
+    /** The best score of each singer, at most 50 (like bestScores in public/js/party.js). */
+    private static JSONArray bestScores(JSONArray... lists) throws JSONException {
+        Map<String, JSONObject> best = new LinkedHashMap<>();
+        long now = System.currentTimeMillis();
+        for (JSONArray list : lists) {
+            for (int i = 0; i < list.length(); i++) {
+                JSONObject e = list.optJSONObject(i);
+                if (e == null) continue;
+                long score = Math.round(e.optDouble("score", 0));
+                String singer = shortText(e, "singer", 60);
+                if (singer.isEmpty()) singer = "Guest";
+                String key = singer.toLowerCase(Locale.ROOT);
+                JSONObject old = best.get(key);
+                if (score < 1 || score > 100 || (old != null && old.getLong("score") >= score)) continue;
+                long at = e.optLong("at", 0);
+                best.put(key, new JSONObject().put("singer", singer).put("score", score)
+                        .put("title", shortText(e, "title", 200)).put("at", at <= 0 || at > now ? now : at));
+            }
+        }
+        List<JSONObject> sorted = new ArrayList<>(best.values());
+        Collections.sort(sorted, new Comparator<JSONObject>() {
+            @Override
+            public int compare(JSONObject a, JSONObject b) {
+                int c = Long.compare(b.optLong("score"), a.optLong("score"));
+                return c != 0 ? c : Long.compare(a.optLong("at"), b.optLong("at"));
+            }
+        });
+        return new JSONArray(sorted.subList(0, Math.min(50, sorted.size())));
+    }
+
+    private static String shortText(JSONObject o, String name, int max) {
+        String s = o.isNull(name) ? "" : o.optString(name, "").trim();
+        return s.length() > max ? s.substring(0, max) : s;
+    }
+
     private void events(Socket s, OutputStream out, boolean screen) throws IOException {
         s.setSoTimeout(0);
         String head = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nCache-Control: no-store\r\nConnection: keep-alive\r\n\r\n: connected\n\n";
@@ -719,8 +794,13 @@ public class KaraokeServer {
         out.flush();
         Client c = new Client(s, out);
         List<Client> set = screen ? screens : remotes;
-        set.add(c);
-        if (!screen) {
+        if (screen) {
+            synchronized (scoresLock) { // no new list in between
+                set.add(c);
+                c.send("event: scores\ndata: " + savedScores() + "\n\n");
+            }
+        } else {
+            set.add(c);
             c.send("event: state\ndata: " + state + "\n\n");
             c.send("event: library\ndata: {\"version\":" + libraryVersion + "}\n\n");
         }

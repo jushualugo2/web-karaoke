@@ -112,7 +112,7 @@ public class KaraokeService extends Service {
             public void run() {
                 try {
                     KaraokeServer s = new KaraokeServer(getAssets(), findSongDir(KaraokeService.this),
-                            new YouTube(kept("youtubeKey")), kept("screenSettings"));
+                            new YouTube(kept("youtubeKey")), kept("screenSettings"), kept("topScores"));
                     s.setExtraDir(findExtraDir(KaraokeService.this));
                     s.start(PORT);
                     server = s;
@@ -126,7 +126,7 @@ public class KaraokeService extends Service {
         }, "karaoke-start").start();
     }
 
-    /** One text in the app's private settings: the owner's Google key, or the karaoke screen's settings. */
+    /** One text in the app's private settings: the owner's Google key, the karaoke screen's settings or the top singers. */
     private YouTube.Store kept(final String name) {
         final SharedPreferences p = getSharedPreferences("settings", MODE_PRIVATE);
         return new YouTube.Store() {

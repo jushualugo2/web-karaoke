@@ -186,6 +186,37 @@ try {
 } catch {
   /* nothing saved yet */
 }
+// The top singers, kept here so that every screen has the same list: [{ singer, score, title, at }], best first.
+const scoresFile = path.join(os.homedir(), ".web-karaoke-scores.json");
+let topScores = null; // null = never had one: a screen that still has a list hands it over
+try {
+  const s = JSON.parse(fs.readFileSync(scoresFile, "utf8"));
+  if (Array.isArray(s)) topScores = bestScores(s);
+} catch {
+  /* nothing saved yet */
+}
+/** The best score of each singer, at most 50 (like bestScores in public/js/party.js). */
+function bestScores(list) {
+  const best = new Map(), now = Date.now();
+  for (const e of list) {
+    const score = Math.round(Number(e?.score)), singer = String(e?.singer || "").trim().slice(0, 60) || "Guest";
+    const key = singer.toLowerCase();
+    if (!(score >= 1 && score <= 100) || best.get(key)?.score >= score) continue;
+    best.set(key, { singer, score, title: String(e.title || "").slice(0, 200), at: Math.min(Number(e.at) || now, now) });
+  }
+  return [...best.values()].sort((a, b) => b.score - a.score || a.at - b.at).slice(0, 50);
+}
+function setScores(list) {
+  topScores = list;
+  try {
+    fs.writeFileSync(scoresFile + ".new", JSON.stringify(list)); // never half a file
+    fs.renameSync(scoresFile + ".new", scoresFile);
+  } catch (e) {
+    console.warn("Could not save the top singers:", e.message);
+  }
+  send(screens, "scores", topScores);
+}
+
 /** A request from this computer itself. */
 const isLocal = (req) => ["127.0.0.1", "::1", "::ffff:127.0.0.1"].includes(req.socket.remoteAddress);
 const screens = new Set(); // SSE clients: main screens
@@ -314,7 +345,7 @@ const server = http.createServer(async (req, res) => {
       if (role === "remote") {
         res.write(`event: state\ndata: ${JSON.stringify(playerState)}\n\n`);
         res.write(`event: library\ndata: ${JSON.stringify({ version: libraryVersion })}\n\n`);
-      }
+      } else res.write(`event: scores\ndata: ${JSON.stringify(topScores)}\n\n`);
       send(screens, "remotes", { count: remotes.size });
       const ping = setInterval(() => res.write(": ping\n\n"), 20000);
       req.on("close", () => {
@@ -371,6 +402,19 @@ const server = http.createServer(async (req, res) => {
         return json(res, 200, { ok: true });
       }
       return json(res, 200, screenSettings);
+    }
+
+    // Screens hand over new scores here; all of them get the new list as a "scores" event.
+    if (p === "/api/scores") {
+      if (req.method === "POST") {
+        // JSON only: other web sites can't send that here without permission.
+        const s = /^application\/json/i.test(req.headers["content-type"] || "") && (await readBody(req, 64 * 1024));
+        if (s && s.clear === true) setScores([]);
+        else if (s && Array.isArray(s.add)) setScores(bestScores([...(topScores || []), ...s.add]));
+        else return json(res, 400, { error: "Bad scores" });
+        return json(res, 200, { ok: true });
+      }
+      return json(res, 200, topScores);
     }
 
     if (p === "/api/library") {

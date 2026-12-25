@@ -60,10 +60,35 @@ export function readParty(text, at = Date.now()) {
   }
 }
 
-/** The best score of each singer. */
+/** The best score of each singer, best first (the servers do the same). */
+export function bestScores(list) {
+  const best = new Map();
+  for (const e of Array.isArray(list) ? list : []) {
+    if (e && e.score > 0 && !(best.get(clean(e.singer))?.score >= e.score)) best.set(clean(e.singer), e);
+  }
+  return [...best.values()].sort((a, b) => b.score - a.score || a.at - b.at).slice(0, 50);
+}
+
+/** The top singers. The server keeps the list for all screens; this is one screen's copy of it. */
 export class TopScores {
-  constructor(saved) {
-    this.list = (Array.isArray(saved) ? saved : []).filter((e) => e && e.score > 0);
+  /** unsent: scores that the server doesn't have yet. A list from before 1.20 was never sent (undefined or null). */
+  constructor(saved, unsent) {
+    this.list = bestScores(saved);
+    this.unsent = Array.isArray(unsent) ? bestScores(unsent) : this.list;
+    this.latest = null;
+  }
+  /** The server's list came in. Returns true if there is something new to see. */
+  take(list) {
+    if (!Array.isArray(list)) this.unsent = this.list; // it never had one (the app was installed again): give it this one
+    const next = bestScores([...(list || []), ...this.unsent]), last = this.latest;
+    const look = (l) => JSON.stringify(l.map((e) => [e.singer, e.score, e.title]));
+    if (look(next) === look(this.list)) return false;
+    this.list = next;
+    this.latest = (last && next.find((e) => clean(e.singer) === clean(last.singer))) || null;
+    return true;
+  }
+  sent(entries) {
+    this.unsent = this.unsent.filter((e) => !entries.includes(e));
   }
   /** Returns what is special about this score: "top", "best" (the singer's own best) or "". */
   add({ singer, score, title }) {
@@ -72,11 +97,9 @@ export class TopScores {
     const highest = this.list[0]?.score || 0;
     const old = this.list.find((e) => clean(e.singer) === clean(name));
     if (old && old.score >= score) return "";
-    this.list = this.list.filter((e) => e !== old);
     this.latest = { singer: name, score, title: title || "", at: Date.now() };
-    this.list.push(this.latest);
-    this.list.sort((a, b) => b.score - a.score || a.at - b.at);
-    this.list.length = Math.min(this.list.length, 50);
+    this.list = bestScores([...this.list, this.latest]);
+    this.unsent = bestScores([...this.unsent, this.latest]);
     return score > highest ? "top" : old && singer ? "best" : "";
   }
 }

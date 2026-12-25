@@ -1113,9 +1113,7 @@ function bindQueue() {
   $("#setFair").addEventListener("change", (e) => setFair(e.target.checked));
   $$("[data-queue-tab]").forEach((b) => b.addEventListener("click", () => setQueueTab(b.dataset.queueTab)));
   $("#topClear").addEventListener("click", () => {
-    if (!confirm("Clear the top singers list?")) return;
-    scores.list = [];
-    saveScores();
+    if (confirm("Clear the top singers list on all screens?")) clearScores();
   });
   $("#idleStart").addEventListener("click", () => playNext());
   renderTop();
@@ -1354,7 +1352,7 @@ function showScore(next) {
   num.textContent = r.heard ? "0" : "—";
   const special = r.heard ? scores.add({ singer: song?.singer, score: r.score, title: song?.title }) : "";
   $(".sc-best", card).textContent = special === "top" ? "🥇 New top score!" : special === "best" ? "🎉 Your best so far!" : "";
-  if (r.heard && scores.latest) localStorage.setItem("wk-scores", JSON.stringify(scores.list));
+  if (r.heard && scores.latest) keepScores();
   $(".sc-party", card).innerHTML = "";
   card.classList.remove("landed");
   card.classList.toggle("low", !r.heard);
@@ -1370,6 +1368,8 @@ function showScore(next) {
     lastScore = { score: r.heard ? r.score : null, title: song?.title || "", singer: song?.singer || "", at: Date.now() };
     if (r.heard && (scores.latest || ranking.fresh)) renderTop(); // the one before is not new any more
     publishState();
+    if (heldScores !== undefined) takeScores(heldScores);
+    else sendScores();
   };
   const close = () => {
     closeScore();
@@ -1422,16 +1422,51 @@ function closeScore() {
 }
 
 // The best score of each singer
-let savedScores = null;
-try { savedScores = JSON.parse(localStorage.getItem("wk-scores")); } catch { /* start again */ }
-const scores = new TopScores(savedScores);
-function saveScores() {
+const kept = (name) => {
+  try { return JSON.parse(localStorage.getItem(name)); } catch { return null; }
+};
+const scores = new TopScores(kept("wk-scores"), kept("wk-scores-unsent"));
+let shownTop = []; // for the phones: what everybody can see here
+let heldScores; // a list that came while the score was counting
+let sending = false;
+function keepScores() {
   localStorage.setItem("wk-scores", JSON.stringify(scores.list));
+  localStorage.setItem("wk-scores-unsent", JSON.stringify(scores.unsent));
+}
+/** Gives the server what it doesn't have yet; every screen then gets the new list. */
+async function sendScores() {
+  const list = scores.unsent;
+  if (sending || !remote.available || !list.length) return;
+  sending = true;
+  const r = await postJson("api/scores", { add: list }).catch(() => null);
+  sending = false;
+  if (!r?.ok) return; // kept for the next time it connects
+  scores.sent(list);
+  keepScores();
+  sendScores(); // one that was sung meanwhile
+}
+/** The list of all screens (null: the server never had one). */
+function takeScores(list) {
+  if (revealScore) return void (heldScores = list); // not before the number stands
+  heldScores = undefined;
+  const news = scores.take(list);
+  keepScores();
+  if (news) renderTop(), publishState();
+  sendScores();
+}
+async function clearScores() {
+  if (remote.available) {
+    const r = await postJson("api/scores", { clear: true }).catch(() => null);
+    if (!r?.ok) return toast("Couldn't reach the app, so the list is still there", true);
+  }
+  scores.unsent = scores.list = [];
+  keepScores();
   renderTop();
   publishState();
 }
 
 function renderTop() {
+  shownTop = scores.list.slice(0, 10).map(({ singer, score, title }) => ({ singer, score, title }));
   $("#topList").innerHTML = scores.list.slice(0, 20).map((s, i) =>
     `<li><span class="pos">${["🥇", "🥈", "🥉"][i] || i + 1}</span><div class="meta"><div class="t">${esc(s.singer)}</div><div class="a">${esc(s.title)}</div></div><b class="points">${s.score}</b></li>`).join("");
   $("#topEmpty").hidden = scores.list.length > 0;
@@ -2028,7 +2063,7 @@ function publishState() {
         have: { videos: lib ? [...lib.bgv.keys()] : [], photos: !!lib?.photos.length, sounds: (lib?.soundfonts || []).map((f) => [f.path, f.name]) },
         lastScore,
         fair: settings.fairTurns,
-        top: scores.list.slice(0, 10).map(({ singer, score, title }) => ({ singer, score, title })),
+        top: shownTop,
         videos: videos.list.slice(0, 40).map(({ id, title, by, sec, fav }) => ({ id, title, by, sec, fav: fav || undefined })),
         tempo: engine.tempo,
         volume: engine.volume,
@@ -2162,6 +2197,7 @@ function connectRemote() {
   setInterval(publishTime, 200);
   setInterval(() => remote.available && !document.hidden && refreshRemoteInfo(), 30000); // the Wi-Fi may change
   es.addEventListener("command", (e) => handleCommand(JSON.parse(e.data)));
+  es.addEventListener("scores", (e) => takeScores(JSON.parse(e.data))); // also right after it connects
   es.addEventListener("mic", (e) => hearPhone(JSON.parse(e.data)));
   es.addEventListener("files", () => refreshLibrary().catch((err) => console.warn("Library refresh failed", err)));
   es.addEventListener("remotes", (e) => {
