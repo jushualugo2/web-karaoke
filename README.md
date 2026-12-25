@@ -32,6 +32,8 @@ Phones stay unlocked once the password is entered, also through updates. `npm ru
 
 **PIN lock:** tap **Set PIN** (bottom of the app) to make the app ask for a PIN when it opens, and after 30 seconds in the background. It doesn't affect TV screens or remotes. A forgotten PIN can only be cleared by clearing the app's data in Android settings (Settings → Apps → Web Karaoke → Storage).
 
+**Loading screen:** the karaoke screen shows "Getting ready, please wait…" with a progress bar until the songs and the sound are ready. The first time on a TV or laptop takes longest, because the soundfont comes over Wi-Fi; after that it is kept in that browser.
+
 **Updates:** the app checks GitHub for new releases and shows an **Update** banner. Allow "Install unknown apps" for Web Karaoke the first time.
 
 The server keeps running in the background while its notification shows. Stop it from the notification or the app.
@@ -146,6 +148,7 @@ The phone or computer that runs the app is in charge:
 - **It listens for the score**, so every singer has the same microphone. Keep its remote open and its screen on while singing, and put it near the singer; a bar under the title shows when it listens. Only how loud and how high the voice is goes to the karaoke screen, never the sound. If it heard less than half of a song, there is no score. Browsers don't let other phones on the Wi-Fi use their microphone for this.
 - **The karaoke screen shows no buttons** once a phone is the remote. Touch it or press a key to see them for a few seconds. For full screen, press `F` or ⛶ on the TV or laptop itself; browsers don't let a phone do that.
 - **The QR code** stays at the top right, so anyone can join at any time. Lyrics and YouTube's player keep clear of it.
+- **Backgrounds:** 21 animated ones (galaxy, aurora, sky lanterns, fireworks, sunset beach and more), or **Mix** for another one with each song. If the browser can't keep up, the background gets simpler by itself, so the lyrics stay smooth. Some need a graphics chip; a TV without one shows Stage lights instead.
 
 ## Reserved songs and top singers
 
@@ -153,7 +156,7 @@ Open **Reserved songs** (or the **Queue** tab on the phone remote).
 
 - **Fair turns** (off at first): whoever sang longest ago is next, so one person with five songs doesn't make everyone wait. People are told apart by the name they typed on the remote, or by their phone if they typed none. Songs picked on the karaoke screen itself count as one singer. **⇧ Next** on the screen still puts a song first. With fair turns on, **1st Reserve** on a phone means "first of my own songs".
 - **The list survives a restart.** If the app closes or the phone restarts, the songs are back when the karaoke screen opens (for 12 hours). Press **▶ Start** to go on.
-- **🏆 Top singers** keeps the best score of each singer. Type your name on the remote to be on the list; without a name it says Guest. Only songs with a score count, so not YouTube songs.
+- **🏆 Top singers** keeps the best score of each singer. The top 10 is in the top left corner of the karaoke screen, three at a time, scrolling slowly: with every score, on the start page, and during songs (not over videos, or where the lyrics need the room). "Show the top 10 during songs" in Settings turns the last one off. Type your name on the remote to be on the list; without a name it says Guest. Only songs with a score count, so not YouTube songs.
 
 ## Controls (keyboard / TV remote)
 

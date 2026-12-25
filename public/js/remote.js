@@ -173,7 +173,7 @@ const phoneMic = !isHost ? null : new PhoneMic({
     $("#micBar span").textContent = MIC_SAYS[status] || "";
     $("#micBar").classList.toggle("ask", status === "denied" || status === "tap");
   },
-  onLevel: (v) => ($("#micBar i").style.transform = `scaleX(${v.toFixed(2)})`),
+  onLevel: (v) => ($("#micBar i").style.clipPath = `inset(0 ${Math.round(100 - v * 100)}% 0 0)`),
 });
 
 let showScene = null, hostLists = "", toSettings = isHost && location.hash === "#settings"; // from the app's start page

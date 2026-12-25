@@ -13,6 +13,8 @@ import {
 
 import { YouTubeResults, SavedVideos, cleanVideo, linkedVideo, selectOldLink } from "./youtube.js";
 import { Turns, TopScores, packParty, readParty } from "./party.js";
+import { Ranking } from "./ranking.js";
+import { ScoreSound } from "./score-sound.js";
 import { byAddress } from "./yt-player.js";
 
 const $ = (s, root = document) => root.querySelector(s);
@@ -36,6 +38,7 @@ const DEFAULTS = {
   quality: "auto", // sound quality: auto | best | balanced | light
   titleCard: true,
   score: true, // score each song by listening through the microphone
+  ranking: true, // the top 10 is on the screen during songs too
   countdown: true,
   fairTurns: false, // singers take turns in the reserved list
   resetKey: true,
@@ -44,6 +47,7 @@ const DEFAULTS = {
   volume: 0.8,
 };
 const settings = { ...DEFAULTS, ...JSON.parse(localStorage.getItem("wk-settings") || "{}") };
+if (![...SCENE_IDS, "mix"].includes(settings.scene)) settings.scene = DEFAULTS.scene; // one that is gone (1.19: those that followed the beat)
 if (typeof settings.melodyGuide === "boolean") settings.melodyGuide = settings.melodyGuide ? "normal" : "off"; // 1.12 stored on/off
 // Fonts and backgrounds added in v2: move older settings onto the new defaults once.
 if (!settings.v3) {
@@ -77,7 +81,6 @@ const engine = new Engine($("#songVideo"), $("#ytBox"));
 engine.melody = settings.melodyGuide;
 if (new URLSearchParams(location.search).has("debug")) window.wk = { engine, get bg() { return bg; }, get lyrics() { return lyricsView; } }; // for testing from the console
 const bg = new Background();
-bg.scenes.beat.source = () => (engine.beating ? engine.analyser : null); // backgrounds move to the music
 const lyricsView = new LyricsView($("#lyrics"), $("#countdown"));
 let lib = null; // scan result
 let catalogue = []; // numbered songs
@@ -94,6 +97,10 @@ engine.setVolume(settings.volume);
 // ================================================================ toast / busy
 let toastTimer;
 function toast(msg, isError = false) {
+  if (booting) { // nobody would see it now
+    if (!bootToast?.[1]) bootToast = [msg, isError];
+    return;
+  }
   const el = $("#toast");
   el.textContent = msg;
   el.classList.toggle("error", isError);
@@ -102,8 +109,52 @@ function toast(msg, isError = false) {
   toastTimer = setTimeout(() => el.classList.remove("show"), isError ? 5000 : 2800);
 }
 function busy(msg) {
+  if (booting) return msg && bootSay(msg, bootPart + 0.08);
   $("#busy").hidden = !msg;
   if (msg) $("#busy span").textContent = msg;
+}
+
+// ================================================================ loading screen
+// It is in the page itself, so it shows before this program has even arrived. It goes away when the
+// songs and the sound are ready, or when there is something to do or to see before that.
+const BOOT_MIN_MS = 1200; // no flash on a fast device
+const BOOT_WAIT_MS = 15000; // after this, a button to go on without the sound
+var booting = true, bootPart = 0.05, bootToast = null; // var: toast() may come first
+function bootSay(text, part, note) {
+  if (!booting) return;
+  bootPart = Math.max(bootPart, Math.min(1, part));
+  $("#boot .bt-say").textContent = text;
+  $("#boot .bt-note").textContent = note || "This screen can't be used yet.";
+  $("#boot .bt-bar i").style.transform = `scaleX(${bootPart})`;
+}
+function bootDone(atOnce = false) {
+  if (!booting) return;
+  const el = $("#boot");
+  bootSay("", 1, " ");
+  $(".bt-title", el).textContent = "Ready!";
+  $(".bt-btn", el).hidden = true;
+  booting = false;
+  setTimeout(() => {
+    el.classList.add("off");
+    setTimeout(() => el.remove(), 450);
+    if (bootToast) toast(...bootToast);
+  }, atOnce ? 0 : Math.max(500, BOOT_MIN_MS - performance.now()));
+}
+function bindBoot() {
+  const btn = $("#boot .bt-btn");
+  $("#boot .bt-title").textContent = "Getting ready, please wait…"; // it may have said that the player didn't arrive
+  btn.hidden = true;
+  btn.textContent = "Use it now";
+  btn.onclick = () => {
+    bootToast = null;
+    bootDone(true);
+    if (!engine.hasSoundfont) setTimeout(() => toast("The sound is still loading. Songs start when it's ready."), 50);
+  };
+  setTimeout(() => {
+    if (!booting) return;
+    btn.hidden = false;
+    btn.focus();
+  }, BOOT_WAIT_MS);
 }
 
 // ================================================================ settings UI
@@ -139,6 +190,7 @@ function applySettings() {
   syncLyricPanel?.(settings);
   showScene?.(settings.scene);
   applyBackground();
+  placeRanking(true);
 }
 let syncLyricPanel = null;
 
@@ -183,7 +235,7 @@ const SETTING_RULES = {
   shade: (v) => (Number.isFinite(Number(v)) ? Math.min(0.8, Math.max(0, Number(v))) : undefined),
   soundfont: text, quality: oneOf(["auto", "best", "balanced", "light"]), melodyGuide: oneOf(MELODY_LEVELS),
   nameOrder: oneOf(["title-artist", "artist-title"]),
-  titleCard: Boolean, score: Boolean, countdown: Boolean, fairTurns: Boolean, resetKey: Boolean, cleanScreen: Boolean,
+  titleCard: Boolean, score: Boolean, ranking: Boolean, countdown: Boolean, fairTurns: Boolean, resetKey: Boolean, cleanScreen: Boolean,
 };
 /** The value made safe, or undefined if it isn't allowed. */
 function cleanSetting(key, v) {
@@ -297,6 +349,7 @@ function bindSettings() {
   $("#rowSfFile").hidden = $("#setPickFolder").hidden = !!window.Android;
   bind("#setTitleCard", "titleCard", { type: "checked" });
   bind("#setScore", "score", { type: "checked", after: scoreChanged });
+  bind("#setRanking", "ranking", { type: "checked" });
   if (!Mic.possible) $("#setScoreHow").textContent = "Heard by the phone or computer that runs the app, with its Remote open";
   bind("#setClean", "cleanScreen", { type: "checked", after: () => cleanUp() });
   bind("#setCountdown", "countdown", { type: "checked" });
@@ -554,6 +607,7 @@ async function loadSoundfontEntryNow(entry) {
       buffer = await download(entry.url, (got, total) => {
         const pct = Math.min(100, Math.floor((got / (total || entry.size || 1)) * 100));
         status.textContent = `Loading ${entry.name} from this device… ${pct}% of ${mb} MB`;
+        bootSay(`Loading the sound… ${pct}%`, 0.3 + pct * 0.006);
       });
     } catch (e) {
       status.textContent = `Could not read ${entry.name}: ${e.message}`;
@@ -578,6 +632,7 @@ async function loadSoundfontEntryNow(entry) {
       buffer = await download(entry.url, (got, total) => {
         const pct = Math.min(100, Math.floor((got / (total || entry.size || 1)) * 100));
         status.textContent = `Downloading ${entry.name} from the server over Wi-Fi… ${pct}% of ${mb} MB (only the first time)`;
+        bootSay(`Loading the sound… ${pct}%${mb > 0 ? ` of\u00a0${mb}\u00a0MB` : ""}`, 0.3 + pct * 0.006, "This is only slow the first time on this screen.");
       });
     } catch (e) {
       status.textContent = `Could not download ${entry.name}: ${e.message}`;
@@ -599,6 +654,7 @@ async function loadSoundfontFile(file, name) {
 async function loadSoundfontBuffer(buffer, label, name) {
   const status = $("#setSoundfontStatus");
   status.textContent = `Loading ${label} (${(buffer.byteLength / 1048576).toFixed(1)} MB)…`;
+  bootSay("Preparing the instruments…", 0.93);
   try {
     await engine.loadSoundfont(buffer, name);
     status.textContent = `Using ${label}`;
@@ -608,7 +664,10 @@ async function loadSoundfontBuffer(buffer, label, name) {
   }
 }
 
-const showSetup = () => ($("#setup").hidden = linkOnly);
+function showSetup() {
+  $("#setup").hidden = linkOnly;
+  bootDone(true);
+}
 
 async function initFolder() {
   bindSetup();
@@ -805,6 +864,7 @@ function starVideo(v, on) {
 let linkOnly = false; // came for a YouTube song: the "no songs" page would be in the way
 window.onSharedLink = (text) => {
   linkOnly = true;
+  bootDone(true); // YouTube needs none of what is still loading
   $("#setup").hidden = true;
   if (openName !== "songs") openPanel("songs");
   $("#search").value = text;
@@ -1078,7 +1138,7 @@ async function playNext() {
 function stopAll() {
   playToken++;
   scorer.stop();
-  $("#scoreCard").hidden = true;
+  closeScore();
   engine.stop();
   now = null;
   lyricsView.load([]);
@@ -1103,7 +1163,7 @@ function songFailed(e, token) {
 async function startSong(song) {
   bg.newSong();
   scorer.stop();
-  $("#scoreCard").hidden = true;
+  closeScore();
   const token = ++playToken;
   engine.stop();
   lyricsView.load([]);
@@ -1129,6 +1189,7 @@ async function startSong(song) {
   publishState();
 
   try {
+    if (song.kind !== "midi") bootDone(true);
     if (isYt) {
       bg.setPaused(true);
       if (song.singer) toast(`🎤 ${song.singer} – ${shortTitle(song)}`);
@@ -1147,7 +1208,7 @@ async function startSong(song) {
       bg.setPaused(false); // the song before may have been a video
       if (!engine.hasSoundfont && soundfontLoading) {
         // Still downloading (large soundfonts take a while over Wi-Fi): wait instead of complaining.
-        toast("Loading the soundfont… the song starts when it's ready.");
+        if (!booting) toast("Loading the soundfont… the song starts when it's ready.");
         await soundfontLoading.catch(() => {});
         if (token !== playToken) return;
       }
@@ -1160,6 +1221,7 @@ async function startSong(song) {
         publishLive();
         return;
       }
+      bootDone(true);
       const buf = await file.arrayBuffer();
       try {
         lyr = lyricsFromMidi(buf);
@@ -1187,6 +1249,7 @@ async function startSong(song) {
       const video = song.kind === "video" || isVideo(song.entry.name);
       bg.setPaused(video);
       $("#songVideo").classList.toggle("on", video);
+      placeRanking();
       if (!song.isMedia) showTitleCard(song, lyr);
       if (!stream) mediaUrl = URL.createObjectURL(file);
       await engine.playMedia(stream || mediaUrl);
@@ -1209,8 +1272,8 @@ engine.onQualityDrop = (name) => {
 };
 engine.onEnded = () => {
   const token = playToken;
-  const shown = showScore();
-  setTimeout(() => token === playToken && playNext(), shown ? 6500 : 1200);
+  const next = () => token === playToken && playNext();
+  if (!showScore(next)) setTimeout(next, 1200);
 };
 
 // ---------------------------------------------------------------- singing score
@@ -1223,6 +1286,7 @@ async function startScore(token) {
   scorer.stop();
   if (!settings.score || !engine.song || !engine.melodyChannels.length) return;
   const notes = melodyNotes(engine.song, engine.melodyChannels);
+  setTimeout(() => token === playToken && scoreSound.prepare().catch(() => {}), 8000); // the song has started by now
   if (!Mic.possible) { // a TV or laptop on the Wi-Fi address
     if (!remote.available) return;
     scorer.startFar(notes);
@@ -1267,39 +1331,95 @@ function scoreChanged() {
   publishState();
 }
 
-/** At a song's natural end: shows the score card. Returns true if it did. */
-function showScore() {
+// The score card. Everything slow is done before the number starts to count, and what moves waits until it
+// stands: a TV that is busy with something else would stop halfway and then jump to the end.
+const COUNT_MS = 3000;
+const scoreSound = new ScoreSound(engine);
+let lastScore = null;
+let scoreRun = 0; // the card that is shown now: one that was closed does nothing more
+let revealScore = null; // what waits until the number stands
+
+/** At a song's natural end: shows the score card, then calls `next`. Returns true if it did. */
+function showScore(next) {
   if (!scorer.on || !settings.score) return false;
   scorer.stop();
   const r = scorer.result();
   if (!r) return publishState(), false;
-  const song = scorer.song;
-  const card = $("#scoreCard");
-  const msg = !r.heard ? "We didn't hear you sing" : r.score >= 95 ? "Superstar! 🌟" : r.score >= 88 ? "Amazing!" : r.score >= 78 ? "Great singing!" : r.score >= 65 ? "Nice job!" : "Keep practicing!";
-  $(".sc-msg", card).textContent = msg;
-  $(".sc-who", card).textContent = song?.singer ? `🎤 ${song.singer}` : song ? song.title : "";
-  $(".sc-stars", card).textContent = r.heard ? "★★★★★".slice(0, Math.max(1, Math.round((r.score - 40) / 12))).padEnd(5, "☆") : "";
-  const num = $(".sc-num", card);
-  card.hidden = false;
-  card.classList.toggle("low", !r.heard);
-  $(".sc-party", card).innerHTML = r.heard && r.score >= 65 && !bg.scenes.light
-    ? Array.from({ length: 36 }, (_, i) => `<i style="left:${Math.random() * 100}%;background:hsl(${i * 47},90%,62%);animation-delay:${(Math.random() * 1.6).toFixed(2)}s;animation-duration:${(2.4 + Math.random() * 2).toFixed(2)}s"></i>`).join("") : "";
-  const target = r.heard ? r.score : 0, t0 = performance.now();
-  const step = (now) => {
-    const k = Math.min(1, (now - t0) / 1600);
-    num.textContent = r.heard ? Math.round(target * (1 - Math.pow(1 - k, 3))) : "—";
-    if (k < 1 && !card.hidden) requestAnimationFrame(step);
-  };
-  requestAnimationFrame(step);
-  setTimeout(() => (card.hidden = true), 6200);
+  const song = scorer.song, card = $("#scoreCard"), num = $(".sc-num", card), me = ++scoreRun;
+  const later = (ms, f) => setTimeout(() => me === scoreRun && f(), ms);
+  $(".sc-msg", card).textContent = !r.heard ? "We didn't hear you sing" : r.score >= 95 ? "Superstar! 🌟" : r.score >= 88 ? "Amazing!" : r.score >= 78 ? "Great singing!" : r.score >= 65 ? "Nice job!" : "Keep practicing!";
+  $(".sc-who", card).textContent = [song?.singer && `🎤 ${song.singer}`, song?.title].filter(Boolean).join(" · ");
+  const stars = r.heard ? Math.max(1, Math.round((r.score - 40) / 12)) : 0;
+  $$(".sc-stars i", card).forEach((s, i) => s.classList.toggle("on", i < stars));
+  num.textContent = r.heard ? "0" : "—";
   const special = r.heard ? scores.add({ singer: song?.singer, score: r.score, title: song?.title }) : "";
-  if (r.heard) saveScores();
   $(".sc-best", card).textContent = special === "top" ? "🥇 New top score!" : special === "best" ? "🎉 Your best so far!" : "";
-  lastScore = { score: r.heard ? r.score : null, title: song?.title || "", singer: song?.singer || "", at: Date.now() };
-  publishState();
+  if (r.heard && scores.latest) localStorage.setItem("wk-scores", JSON.stringify(scores.list));
+  $(".sc-party", card).innerHTML = "";
+  card.classList.remove("landed");
+  card.classList.toggle("low", !r.heard);
+  bg.freeze(true);
+  document.body.classList.add("scoring");
+  card.hidden = false;
+  placeRanking();
+  publishState(); // the phone can stop listening; it doesn't say the score yet
+
+  // The other screens and the ranking hear of it when everybody has seen it here.
+  revealScore = () => {
+    revealScore = null;
+    lastScore = { score: r.heard ? r.score : null, title: song?.title || "", singer: song?.singer || "", at: Date.now() };
+    if (r.heard && (scores.latest || ranking.fresh)) renderTop(); // the one before is not new any more
+    publishState();
+  };
+  const close = () => {
+    closeScore();
+    setTimeout(next, 300);
+  };
+  const land = () => {
+    if (me !== scoreRun || card.classList.contains("landed")) return;
+    if (r.heard) {
+      num.textContent = r.score;
+      scoreSound.land(r.score);
+    }
+    card.classList.add("landed"); // the stars and the words follow (app.css)
+    if (r.score >= 65 && !bg.scenes.light) later(250, () => ($(".sc-party", card).innerHTML = confetti(r.score >= 88 ? 40 : 18)));
+    later(750, () => revealScore?.());
+    later(r.heard ? 6500 : 5500, close);
+  };
+  if (!r.heard || document.hidden) return land(), true;
+
+  let shown = 0, t = 0, last = 0;
+  const step = (at) => {
+    if (me !== scoreRun || card.classList.contains("landed")) return;
+    if (last) t += Math.min(100, at - last); // after a hiccup it goes on from there: no jump
+    last = at;
+    const k = Math.min(1, t / COUNT_MS), v = Math.round(r.score * (1 - Math.pow(1 - k, 1.35)));
+    if (v !== shown) {
+      num.textContent = shown = v;
+      scoreSound.tick(v);
+    }
+    if (k < 1) requestAnimationFrame(step);
+    else land();
+  };
+  later(450, () => {
+    scoreSound.start().catch(() => {});
+    requestAnimationFrame(step);
+  });
+  later(9000, land); // the page was hidden in the middle
   return true;
 }
-let lastScore = null;
+const confetti = (n) => Array.from({ length: n }, (_, i) => `<i style="left:${Math.random() * 100}%;background:hsl(${i * 47},90%,62%);animation-delay:${(Math.random() * 0.9).toFixed(2)}s;animation-duration:${(2.2 + Math.random() * 2).toFixed(2)}s"></i>`).join("");
+
+/** Also in the middle of it, when somebody presses Next. */
+function closeScore() {
+  scoreRun++;
+  revealScore?.();
+  scoreSound.stop();
+  bg.freeze(false);
+  $("#scoreCard").hidden = true;
+  $("#scoreCard .sc-party").innerHTML = "";
+  document.body.classList.remove("scoring");
+}
 
 // The best score of each singer
 let savedScores = null;
@@ -1310,11 +1430,52 @@ function saveScores() {
   renderTop();
   publishState();
 }
+
 function renderTop() {
   $("#topList").innerHTML = scores.list.slice(0, 20).map((s, i) =>
     `<li><span class="pos">${["🥇", "🥈", "🥉"][i] || i + 1}</span><div class="meta"><div class="t">${esc(s.singer)}</div><div class="a">${esc(s.title)}</div></div><b class="points">${s.score}</b></li>`).join("");
   $("#topEmpty").hidden = scores.list.length > 0;
   $("#topTools").hidden = !scores.list.length;
+  ranking.show(scores.list, scores.latest);
+  placeRanking();
+}
+
+// The top 10 in the corner: always with a score, and on the start page and during songs where there is room.
+const ranking = new Ranking($("#rank"));
+let rankTimer, rankFull = false; // rankFull: this song's words needed the room, so it stays away
+function placeRanking(again = false) {
+  if (again) rankFull = false;
+  const el = $("#rank"), b = document.body.classList, s = now?.song;
+  const show = (on) => {
+    el.classList.toggle("off", !on);
+    ranking.run(on);
+  };
+  el.hidden = !scores.list.length || !settings.score;
+  b.toggle("ranked", !el.hidden);
+  clearTimeout(rankTimer);
+  if (el.hidden) return ranking.run(false);
+  if (b.contains("scoring")) return show(true);
+  if (s && (!settings.ranking || rankFull || s.kind === "youtube" || $("#songVideo").classList.contains("on"))) return show(false);
+  rankTimer = setTimeout(() => { // when everything has moved to its place
+    const r = el.getBoundingClientRect();
+    const free = [s ? "#lyrics" : "#idleMain", "#interlude", "#qr", ".panel:not([hidden])", b.contains("dock-hidden") || b.contains("clean") ? null : "#dock"].every((q) => {
+      const o = q && $(q)?.getBoundingClientRect();
+      return !o?.width || !o.height || o.left > r.right || o.top > r.bottom || o.right < r.left || o.bottom < r.top;
+    });
+    if (!free && s) rankFull = true;
+    show(free);
+  }, 320);
+}
+function bindRanking() {
+  let look = "";
+  new MutationObserver(() => {
+    const c = [...document.body.classList].filter((x) => x !== "ranked").join(" ");
+    if (c !== look) placeRanking(true);
+    look = c;
+  }).observe(document.body, { attributes: true, attributeFilter: ["class"] });
+  const size = new ResizeObserver(() => placeRanking());
+  ["#lyrics", "#idleMain"].forEach((q) => size.observe($(q)));
+  window.addEventListener("resize", () => placeRanking(true));
 }
 
 // Songs sung on this screen, newest first (the remote's "Recent" list).
@@ -1373,24 +1534,23 @@ function skipInterlude() {
   toast(`Skipped the ${interlude.label.toLowerCase()}`);
 }
 
-let lastKick = 0;
+let lastWidth = "";
 // Frame loop: lyrics, progress, title card.
 function frame() {
   if (now && engine.mode) {
     const t = engine.currentTime;
     lyricsView.update(t);
     const d = engine.duration;
-    $("#progress div").style.width = d ? `${Math.min(100, (t / d) * 100)}%` : "0";
+    const width = d ? `${Math.min(100, (t / d) * 100).toFixed(1)}%` : "0";
+    if (width !== lastWidth) $("#progress div").style.width = lastWidth = width;
     showInterlude(lyricsView.interludeAt(t));
-    const kick = bg.scenes.light || bg.scenes.beat.kick < 0.03 ? 0 : Math.round(bg.scenes.beat.kick * 20) / 20;
-    if (kick !== lastKick) $("#pauseBtn").style.setProperty("--kick", (lastKick = kick));
     const card = $("#titleCard");
     if (!card.hidden) {
       const firstShow = lyricsView.lines[0]?.showFrom ?? Infinity;
       if (performance.now() > now.titleUntil || t >= firstShow) card.hidden = true;
     }
-  } else if (!now) {
-    $("#progress div").style.width = "0";
+  } else if (!now && lastWidth !== "0") {
+    $("#progress div").style.width = lastWidth = "0";
   }
   if (!now || !engine.mode) showInterlude(null);
   requestAnimationFrame(frame);
@@ -1669,6 +1829,7 @@ function isTyping(el) {
 function bindKeys() {
   document.addEventListener("keydown", (e) => {
     engine.resume();
+    if (booting) return;
     const k = e.key;
     const typing = isTyping(e.target);
     const inSelect = e.target.tagName === "SELECT";
@@ -1861,7 +2022,7 @@ function publishState() {
         listen: (scorer.on && !!scorer.far) || undefined, // the phone that runs the app should listen now
         set: {
           bgMode: settings.bgMode, scene: settings.scene, bgCategory: settings.bgCategory, shade: settings.shade,
-          quality: settings.quality, soundfont: settings.soundfont || engine.soundfontName, score: settings.score, countdown: settings.countdown,
+          quality: settings.quality, soundfont: settings.soundfont || engine.soundfontName, score: settings.score, ranking: settings.ranking, countdown: settings.countdown,
           titleCard: settings.titleCard, resetKey: settings.resetKey, cleanScreen: settings.cleanScreen, nameOrder: settings.nameOrder,
         },
         have: { videos: lib ? [...lib.bgv.keys()] : [], photos: !!lib?.photos.length, sounds: (lib?.soundfonts || []).map((f) => [f.path, f.name]) },
@@ -2018,6 +2179,8 @@ function connectRemote() {
 
 // ================================================================ boot
 function boot() {
+  bindBoot();
+  bindRanking();
   bindSettings();
   bindSongList();
   bindYouTube();
@@ -2039,11 +2202,11 @@ function boot() {
   // Number typing needs keys: no point in mentioning it on a touch screen.
   $("#idleHint").hidden = matchMedia("(pointer: coarse)").matches;
   requestAnimationFrame(frame);
-  engine.init().catch((e) => toast(`Audio engine failed: ${e.message}`, true));
+  const audio = engine.init().catch((e) => toast(`Audio engine failed: ${e.message}`, true));
   loadSettings().catch(() => {}).then(initFolder).catch((e) => {
     console.error(e);
     showSetup();
-  }).then(restoreParty);
+  }).then(restoreParty).then(() => Promise.all([audio, soundfontLoading])).catch(() => {}).then(() => bootDone());
   const shared = /^#link=(.+)/.exec(location.hash);
   if (shared) {
     history.replaceState(null, "", location.pathname + location.search);

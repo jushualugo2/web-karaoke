@@ -52,14 +52,18 @@ export class Mic {
     this.analyser = null;
   }
 
-  /** What is heard right now: rms is the loudness, f the pitch in Hz (0 when quiet or unclear). */
+  /** What is heard right now: rms is the loudness, peak the loudest moment (1 = the most a microphone can
+   *  record), f the pitch in Hz (0 when quiet or unclear). */
   read() {
     const buf = this._buf;
     this.analyser.getFloatTimeDomainData(buf);
-    let sum = 0;
-    for (let i = 0; i < buf.length; i++) sum += buf[i] * buf[i];
+    let sum = 0, peak = 0;
+    for (let i = 0; i < buf.length; i++) {
+      sum += buf[i] * buf[i];
+      peak = Math.max(peak, Math.abs(buf[i]));
+    }
     const rms = Math.sqrt(sum / buf.length);
-    return { rms, f: rms < 0.008 ? 0 : this._pitch() };
+    return { rms, peak, f: rms < 0.008 ? 0 : this._pitch() };
   }
 
   /** YIN on a 4x decimated signal. */

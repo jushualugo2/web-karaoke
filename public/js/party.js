@@ -67,12 +67,14 @@ export class TopScores {
   }
   /** Returns what is special about this score: "top", "best" (the singer's own best) or "". */
   add({ singer, score, title }) {
+    this.latest = null; // the entry it made, if it is this singer's best
     const name = singer || "Guest";
     const highest = this.list[0]?.score || 0;
     const old = this.list.find((e) => clean(e.singer) === clean(name));
     if (old && old.score >= score) return "";
     this.list = this.list.filter((e) => e !== old);
-    this.list.push({ singer: name, score, title: title || "", at: Date.now() });
+    this.latest = { singer: name, score, title: title || "", at: Date.now() };
+    this.list.push(this.latest);
     this.list.sort((a, b) => b.score - a.score || a.at - b.at);
     this.list.length = Math.min(this.list.length, 50);
     return score > highest ? "top" : old && singer ? "best" : "";

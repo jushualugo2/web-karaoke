@@ -87,7 +87,7 @@ main { flex: 1; overflow: hidden; display: flex; flex-direction: column; }
 
 /* This device listens for the score */
 #micBar { position: relative; overflow: hidden; flex: none; padding: 6px 12px; border: 0; border-radius: 0; background: rgba(7,10,20,.55); font-size: 14px; font-weight: 600; }
-#micBar i { position: absolute; left: 0; bottom: 0; width: 100%; height: 3px; transform: scaleX(0); transform-origin: 0 50%; background: linear-gradient(90deg, #4ade80, #ffd34d); transition: transform .1s linear; }
+#micBar i { position: absolute; left: 0; bottom: 0; width: 100%; height: 3px; clip-path: inset(0 100% 0 0); background: linear-gradient(90deg, #4ade80 60%, #ffd34d 85%, #ff4d4d 97%); transition: clip-path .1s linear; }
 #micBar.ask { background: #ffd34d; color: #2a1240; } #micBar.ask i { display: none; }
 
 #tabs { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); border-top: 1px solid var(--line); background: #0b1024; padding-bottom: env(safe-area-inset-bottom); }

@@ -110,16 +110,19 @@ export class Background {
 
   _sceneId() {
     if (this.scene !== "mix") return this.scene;
-    if (!this._mixPick) this._mixPick = SCENE_IDS[Math.floor(Math.random() * SCENE_IDS.length)];
-    return this._mixPick;
+    return this._mixPick || this._mix();
+  }
+
+  _mix() {
+    const others = SCENE_IDS.filter((id) => id !== this._mixPick && this.scenes.can(id));
+    return (this._mixPick = others[Math.floor(Math.random() * others.length)]);
   }
 
   /** Called when a song starts: in "mix" mode, change to another scene. */
   newSong() {
+    if (this.scenes.easier) this.scenes.easier--; // maybe the browser was only busy for a while
     if (this.scene !== "mix" || !this.scenes.running) return;
-    const others = SCENE_IDS.filter((id) => id !== this._mixPick);
-    this._mixPick = others[Math.floor(Math.random() * others.length)];
-    this.scenes.start(this._mixPick);
+    this.scenes.start(this._mix());
   }
 
   /** Hide the background while a video song uses the screen. */
@@ -127,6 +130,15 @@ export class Background {
     if (p === this.paused) return;
     this.paused = p;
     this._apply();
+  }
+
+  /** Stands still behind the score card, so that a slow TV has all its time for the score. */
+  freeze(on) {
+    if (on === !!this.scenes.still) return;
+    this.scenes.still = on;
+    if (!this.video.classList.contains("on")) return;
+    if (on) this.video.pause();
+    else this.video.play().catch(() => {});
   }
 
   nextVideo() {

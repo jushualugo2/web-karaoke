@@ -28,6 +28,32 @@
   }
 </script>
 
+<!-- ============ LOADING: on top from the first moment until the songs and the sound are ready (app.js, bootDone) ============ -->
+<div id="boot">
+  <div class="logo"><span class="mic">🎤</span> Web <b>Karaoke</b></div>
+  <div class="bt-eq" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+  <div class="bt-title" role="status">Getting ready, please wait…</div>
+  <div class="bt-bar"><i></i></div>
+  <div class="bt-say">Starting…</div>
+  <div class="bt-note">This screen can't be used yet.</div>
+  <button class="bt-btn" hidden></button>
+</div>
+<script>
+  // The player didn't arrive: the Wi-Fi is gone, or the device that runs the app stopped it.
+  function bootFailed() {
+    if (window.karaoke) return;
+    var el = function (c) { return document.querySelector("#boot ." + c); };
+    el("bt-title").textContent = "Can't reach the karaoke";
+    el("bt-say").textContent = "Is Web Karaoke still open on the phone or computer that runs it, and is this screen on the same Wi-Fi?";
+    el("bt-note").textContent = "";
+    el("bt-btn").textContent = "Try again";
+    el("bt-btn").hidden = false;
+    el("bt-btn").onclick = function () { location.reload(); };
+    el("bt-btn").focus();
+  }
+  setTimeout(bootFailed, 25000);
+</script>
+
 <!-- ============ STAGE ============ -->
 <main id="stage" aria-label="Karaoke screen">
   <div id="bg">
@@ -63,7 +89,7 @@
     <div class="sc-party" aria-hidden="true"></div>
     <div class="sc-label">SCORE</div>
     <div class="sc-num">0</div>
-    <div class="sc-stars"></div>
+    <div class="sc-stars" aria-hidden="true"><i>★</i><i>★</i><i>★</i><i>★</i><i>★</i></div>
     <div class="sc-msg"></div>
     <div class="sc-who"></div>
     <div class="sc-best"></div>
@@ -90,6 +116,10 @@
       <span id="hudRemote" class="chip" hidden>📱 0</span>
       <span id="hudQueue" class="chip" hidden></span>
     </div>
+  </div>
+  <div id="rank" class="off" hidden>
+    <div class="rk-title">🏆 Top 10</div>
+    <div class="rk-view"><ol></ol></div>
   </div>
   <div id="qr" hidden>
     <canvas id="qrCode" width="264" height="264"></canvas>
@@ -284,6 +314,7 @@
 
   <div class="settings" data-set-page="general" hidden>
     <label class="row"><span>Score after each song<br><small class="muted" id="setScoreHow">Listens with the microphone</small></span><input id="setScore" type="checkbox"></label>
+    <label class="row"><span>Show the top 10 during songs<br><small class="muted">Not over YouTube videos</small></span><input id="setRanking" type="checkbox"></label>
     <label class="row"><span>No buttons on this screen<br><small class="muted">While a phone is the remote. A touch or key shows them</small></span><input id="setClean" type="checkbox"></label>
     <label class="row"><span>Countdown before singing</span><input id="setCountdown" type="checkbox"></label>
     <label class="row"><span>Show the title first</span><input id="setTitleCard" type="checkbox"></label>
@@ -332,6 +363,6 @@
 
 <div id="busy" hidden><div class="spinner"></div><span></span></div>
 
-<script type="module" src="js/app.js"></script>
+<script type="module" src="js/app.js" onerror="bootFailed()"></script>
 </body>
 </html>
