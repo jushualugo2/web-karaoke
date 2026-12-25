@@ -2,6 +2,7 @@
 import { lyricPanel, FONTS } from "./lyric-panel.js";
 import { LiveView } from "./live.js";
 import { PhoneMic } from "./phone-mic.js";
+import { sure } from "./sure.js";
 import { YouTubeResults, linkedVideo, selectOldLink } from "./youtube.js";
 
 const $ = (s) => document.querySelector(s);
@@ -59,6 +60,7 @@ function connect() {
   es.addEventListener("open", () => $("#conn").classList.add("on"));
   es.addEventListener("error", () => $("#conn").classList.remove("on"));
   es.addEventListener("library", (e) => loadLibrary(JSON.parse(e.data).version).catch(() => {}));
+  es.addEventListener("scores", (e) => renderTop(JSON.parse(e.data) || []));
   es.addEventListener("live", () => live.load());
   es.addEventListener("time", (e) => {
     const m = JSON.parse(e.data);
@@ -85,6 +87,22 @@ function toast(msg, ms = 2200) {
   toastTimer = setTimeout(() => t.classList.remove("show"), ms);
 }
 
+// ------------------------------------------------------------ top scores
+let topScores = []; // from the server, best first
+function renderTop(list) {
+  topScores = list;
+  $("#topInfo").hidden = list.length > 0;
+  $("#topClear").hidden = !isHost || !list.length;
+  $("#topList").innerHTML = list
+    .map((s, i) => `<div class="item"><span class="num">${["🥇", "🥈", "🥉"][i] || i + 1}</span><div class="meta"><b>${esc(s.singer)}</b><span>${esc(s.title)}</span></div><b class="points">${Number(s.score) || 0}</b>${isHost ? `<div class="acts"><button data-del="${i}" aria-label="Delete">✕</button></div>` : ""}</div>`)
+    .join("");
+}
+/** Only on the device that runs the app. Every screen and phone gets the new list from the server. */
+async function removeScores(what) {
+  const r = await fetch("api/scores", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(what) }).catch(() => null);
+  toast(!r?.ok ? "Not connected, so nothing was deleted" : what.clear ? "All scores deleted" : "Deleted");
+}
+
 function renderState() {
   const n = state.now;
   $("#now").innerHTML = n ? `<b>${numLabel(n)}</b> ${esc(n.title)}${n.artist ? ` <span>· ${esc(n.artist)}</span>` : ""}` : "Nothing playing";
@@ -107,11 +125,6 @@ function renderState() {
   if (isHost) renderHost();
   $("#btnFair span").textContent = state.fair ? "On" : "Off";
   $("#btnFair").setAttribute("aria-pressed", String(!!state.fair));
-  const top = state.top || [];
-  $("#topInfo").hidden = top.length > 0;
-  $("#topList").innerHTML = top
-    .map((s, i) => `<div class="item"><span class="num">${["🥇", "🥈", "🥉"][i] || i + 1}</span><div class="meta"><b>${esc(s.singer)}</b><span>${esc(s.title)}</span></div><b class="points">${Number(s.score) || 0}</b></div>`)
-    .join("");
   const q = state.queue || [];
   $("#qBadge").textContent = q.length || "";
   $("#queueInfo").hidden = q.length > 0;
@@ -432,6 +445,11 @@ function bind() {
     $("#queuePage").hidden = b.dataset.v !== "queue";
     $("#topPage").hidden = b.dataset.v !== "top";
   });
+  $("#topList").addEventListener("click", (e) => {
+    const b = e.target.closest("[data-del]");
+    if (b && sure(b, "Delete?")) removeScores({ remove: topScores[b.dataset.del] });
+  });
+  $("#topClear").addEventListener("click", (e) => sure(e.currentTarget, "Clear all? Tap again") && removeScores({ clear: true }));
   $("#queue").addEventListener("click", (e) => {
     const b = e.target.closest("[data-qa]");
     if (!b) return;

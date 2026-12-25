@@ -80,6 +80,15 @@ public class KaraokeServer {
             this.out = out;
         }
 
+        private int scoresSeen;
+
+        /** Two lists can be on their way at the same time: the older one must not come last. */
+        synchronized boolean sendScores(int version, String list) {
+            if (version <= scoresSeen) return true;
+            scoresSeen = version;
+            return send("event: scores\ndata: " + list + "\n\n");
+        }
+
         synchronized boolean send(String s) {
             try {
                 out.write(s.getBytes(UTF8));
@@ -113,6 +122,7 @@ public class KaraokeServer {
 
     private final YouTube.Store scores; // the top scores, so that every screen has the same list
     private final Object scoresLock = new Object();
+    private int scoresVersion = 1; // guarded by scoresLock
 
     KaraokeServer(AssetManager assets, File songDir, YouTube youtube, YouTube.Store settings, YouTube.Store scores) {
         this.assets = assets;
@@ -375,7 +385,7 @@ public class KaraokeServer {
             }
             return;
         }
-        // Screens hand over new scores here; all of them get the new list as a "scores" event.
+        // Screens hand over new scores here, or take some out; all screens and phones get the new list as a "scores" event.
         if (path.equals("/api/scores")) {
             if (!method.equals("POST")) {
                 sendJson(out, 200, savedScores());
@@ -389,13 +399,30 @@ public class KaraokeServer {
                 }
                 JSONObject o = new JSONObject(new String(body, UTF8));
                 boolean clear = o.optBoolean("clear");
-                JSONArray add = clear ? new JSONArray() : o.getJSONArray("add");
+                JSONObject remove = clear ? null : o.optJSONObject("remove");
+                JSONArray add = clear || remove != null ? new JSONArray() : o.getJSONArray("add");
+                int version;
+                String list;
                 synchronized (scoresLock) { // two screens may finish the same song together
                     String saved = savedScores();
                     JSONArray old = clear || saved.equals("null") ? new JSONArray() : new JSONArray(saved);
-                    String list = bestScores(old, add).toString();
+                    if (remove != null) {
+                        JSONArray stays = new JSONArray();
+                        for (int i = 0; i < old.length(); i++) {
+                            if (!scoreKey(old.getJSONObject(i)).equals(scoreKey(remove))) stays.put(old.get(i));
+                        }
+                        old = stays;
+                    }
+                    list = bestScores(old, add).toString();
                     scores.set(list);
-                    broadcast(screens, "scores", list);
+                    version = ++scoresVersion;
+                }
+                for (List<Client> set : Arrays.asList(screens, remotes)) { // not in the lock: a TV that was switched off may block
+                    for (Client c : set) {
+                        if (c.sendScores(version, list)) continue;
+                        set.remove(c);
+                        closeQuietly(c.socket);
+                    }
                 }
                 sendJson(out, 200, "{\"ok\":true}");
             } catch (JSONException e) {
@@ -752,6 +779,12 @@ public class KaraokeServer {
         return s.isEmpty() ? "null" : s;
     }
 
+    /** The same singer with the same song is one entry. */
+    private static String scoreKey(JSONObject e) {
+        String singer = shortText(e, "singer", 60);
+        return ((singer.isEmpty() ? "Guest" : singer) + '\n' + shortText(e, "title", 200) + '\n' + shortText(e, "by", 100)).toLowerCase(Locale.ROOT);
+    }
+
     /** Every song of every singer with its best score, at most 50 (like bestScores in public/js/party.js). */
     private static JSONArray bestScores(JSONArray... lists) throws JSONException {
         Map<String, JSONObject> best = new LinkedHashMap<>();
@@ -764,7 +797,7 @@ public class KaraokeServer {
                 String singer = shortText(e, "singer", 60);
                 if (singer.isEmpty()) singer = "Guest";
                 String title = shortText(e, "title", 200), by = shortText(e, "by", 100);
-                String key = (singer + '\n' + title + '\n' + by).toLowerCase(Locale.ROOT);
+                String key = scoreKey(e);
                 JSONObject old = best.get(key);
                 if (score < 1 || score > 100 || (old != null && old.getLong("score") >= score)) continue;
                 long at = e.optLong("at", 0);
@@ -795,13 +828,15 @@ public class KaraokeServer {
         out.flush();
         Client c = new Client(s, out);
         List<Client> set = screen ? screens : remotes;
-        if (screen) {
-            synchronized (scoresLock) { // no new list in between
-                set.add(c);
-                c.send("event: scores\ndata: " + savedScores() + "\n\n");
-            }
-        } else {
-            set.add(c);
+        set.add(c);
+        int version;
+        String list;
+        synchronized (scoresLock) {
+            version = scoresVersion;
+            list = savedScores();
+        }
+        c.sendScores(version, list);
+        if (!screen) {
             c.send("event: state\ndata: " + state + "\n\n");
             c.send("event: library\ndata: {\"version\":" + libraryVersion + "}\n\n");
         }

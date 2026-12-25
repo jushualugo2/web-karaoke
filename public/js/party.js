@@ -90,6 +90,12 @@ export class TopScores {
     this.latest = (last && next.find((e) => entryKey(e) === entryKey(last))) || null;
     return true;
   }
+  /** Takes out one entry, or all without one. */
+  remove(entry) {
+    const stays = (e) => !!entry && entryKey(e) !== entryKey(entry);
+    this.list = this.list.filter(stays);
+    this.unsent = this.unsent.filter(stays);
+  }
   sent(entries) {
     this.unsent = this.unsent.filter((e) => !entries.includes(e));
   }

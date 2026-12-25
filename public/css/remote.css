@@ -52,6 +52,9 @@ main { flex: 1; overflow: hidden; display: flex; flex-direction: column; }
 .plus:active { transform: scale(.85); }
 .acts { display: flex; gap: 6px; }
 .acts button { padding: 8px 12px; }
+#topClear { display: block; margin: 16px auto 24px; padding: 11px 22px; }
+#topClear[hidden] { display: none; }
+button.sure { background: #d32a50 !important; border-color: transparent !important; color: #fff !important; font-weight: 700; }
 .info { text-align: center; color: var(--muted); padding: 20px; font-size: 14px; }
 
 /* the number pad sizes itself to the screen height, so it never needs scrolling */

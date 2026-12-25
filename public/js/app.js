@@ -13,6 +13,7 @@ import {
 
 import { YouTubeResults, SavedVideos, cleanVideo, linkedVideo, selectOldLink } from "./youtube.js";
 import { Turns, TopScores, packParty, readParty } from "./party.js";
+import { sure } from "./sure.js";
 import { Ranking } from "./ranking.js";
 import { ScoreSound } from "./score-sound.js";
 import { byAddress } from "./yt-player.js";
@@ -1112,8 +1113,14 @@ function bindQueue() {
   $("#setFair").checked = settings.fairTurns;
   $("#setFair").addEventListener("change", (e) => setFair(e.target.checked));
   $$("[data-queue-tab]").forEach((b) => b.addEventListener("click", () => setQueueTab(b.dataset.queueTab)));
+  $("#topList").addEventListener("click", async (e) => {
+    const b = e.target.closest("[data-del]");
+    if (!b || !sure(b, "Delete?")) return;
+    await removeScores(scores.list[b.dataset.del]);
+    $$("#topList [data-del]")[Math.min(b.dataset.del, scores.list.length - 1)]?.focus();
+  });
   $("#topClear").addEventListener("click", () => {
-    if (confirm("Clear the top scores on all screens?")) clearScores();
+    if (sure($("#topClear"), "Clear all? Tap again")) removeScores();
   });
   $("#idleStart").addEventListener("click", () => playNext());
   renderTop();
@@ -1430,7 +1437,6 @@ const kept = (name) => {
   try { return JSON.parse(localStorage.getItem(name)); } catch { return null; }
 };
 const scores = new TopScores(kept("wk-scores"), kept("wk-scores-unsent"));
-let shownTop = []; // for the phones: what everybody can see here
 let heldScores; // a list that came while the score was counting
 let sending = false;
 function keepScores() {
@@ -1455,24 +1461,23 @@ function takeScores(list) {
   heldScores = undefined;
   const news = scores.take(list);
   keepScores();
-  if (news) renderTop(), publishState();
+  if (news) renderTop();
   sendScores();
 }
-async function clearScores() {
+/** Takes one entry off the list of all screens, or everything without one. */
+async function removeScores(entry) {
   if (remote.available) {
-    const r = await postJson("api/scores", { clear: true }).catch(() => null);
-    if (!r?.ok) return toast("Couldn't reach the app, so the list is still there", true);
+    const r = await postJson("api/scores", entry ? { remove: entry } : { clear: true }).catch(() => null);
+    if (!r?.ok) return toast("Couldn't reach the app, so nothing was deleted", true);
   }
-  scores.unsent = scores.list = [];
+  scores.remove(entry);
   keepScores();
   renderTop();
-  publishState();
 }
 
 function renderTop() {
-  shownTop = scores.list.slice(0, 10).map(({ singer, score, title }) => ({ singer, score, title }));
-  $("#topList").innerHTML = scores.list.slice(0, 20).map((s, i) =>
-    `<li><span class="pos">${["🥇", "🥈", "🥉"][i] || i + 1}</span><div class="meta"><div class="t">${esc(s.singer)}</div><div class="a">${esc(s.title)}</div></div><b class="points">${s.score}</b></li>`).join("");
+  $("#topList").innerHTML = scores.list.map((s, i) =>
+    `<li><span class="pos">${["🥇", "🥈", "🥉"][i] || i + 1}</span><div class="meta"><div class="t">${esc(s.singer)}</div><div class="a">${esc(s.title)}</div></div><b class="points">${s.score}</b><div class="row-btns"><button data-del="${i}" title="Delete" aria-label="Delete">✕</button></div></li>`).join("");
   $("#topEmpty").hidden = scores.list.length > 0;
   $("#topTools").hidden = !scores.list.length;
   ranking.show(scores.list, scores.latest);
@@ -2073,7 +2078,6 @@ function publishState() {
         have: { videos: lib ? [...lib.bgv.keys()] : [], photos: !!lib?.photos.length, sounds: (lib?.soundfonts || []).map((f) => [f.path, f.name]) },
         lastScore,
         fair: settings.fairTurns,
-        top: shownTop,
         videos: videos.list.slice(0, 40).map(({ id, title, by, sec, fav }) => ({ id, title, by, sec, fav: fav || undefined })),
         tempo: engine.tempo,
         volume: engine.volume,

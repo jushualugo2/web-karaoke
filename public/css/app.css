@@ -348,6 +348,7 @@ body.clean #skipInterlude, body.clean #idlePick, body.clean #idleStart, body.cle
 .kind { font-size: 11px; color: var(--muted); border: 1px solid var(--line); border-radius: 6px; padding: 1px 6px; text-transform: uppercase; }
 .row-btns { display: flex; gap: 4px; flex-shrink: 0; }
 .row-btns button { padding: 4px 9px; font-size: 13px; border-radius: 8px; }
+button.sure, .row-btns button.sure { background: #d32a50; border-color: transparent; color: #fff; font-weight: 700; }
 .row-btns button.res { background: linear-gradient(135deg, var(--accent), #b44dff); border-color: transparent; color: #fff; font-weight: 700; }
 
 .rows { list-style: none; margin: 0; padding: 0; overflow-y: auto; flex: 1; }

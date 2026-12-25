@@ -195,13 +195,18 @@ try {
 } catch {
   /* nothing saved yet */
 }
+/** The same singer with the same song is one entry. */
+function scoreKey(e) {
+  const singer = String(e?.singer || "").trim().slice(0, 60) || "Guest";
+  return JSON.stringify([singer, String(e?.title || "").trim().slice(0, 200), String(e?.by || "").trim().slice(0, 100)]).toLowerCase();
+}
 /** Every song of every singer with its best score, at most 50 (like bestScores in public/js/party.js). */
 function bestScores(list) {
   const best = new Map(), now = Date.now();
   for (const e of list) {
     const score = Math.round(Number(e?.score)), singer = String(e?.singer || "").trim().slice(0, 60) || "Guest";
     const title = String(e?.title || "").trim().slice(0, 200), by = String(e?.by || "").trim().slice(0, 100);
-    const key = JSON.stringify([singer, title, by]).toLowerCase();
+    const key = scoreKey(e);
     if (!(score >= 1 && score <= 100) || best.get(key)?.score >= score) continue;
     best.set(key, { singer, score, title, by, at: Math.min(Number(e.at) || now, now) });
   }
@@ -216,6 +221,7 @@ function setScores(list) {
     console.warn("Could not save the top scores:", e.message);
   }
   send(screens, "scores", topScores);
+  send(remotes, "scores", topScores);
 }
 
 /** A request from this computer itself. */
@@ -346,7 +352,8 @@ const server = http.createServer(async (req, res) => {
       if (role === "remote") {
         res.write(`event: state\ndata: ${JSON.stringify(playerState)}\n\n`);
         res.write(`event: library\ndata: ${JSON.stringify({ version: libraryVersion })}\n\n`);
-      } else res.write(`event: scores\ndata: ${JSON.stringify(topScores)}\n\n`);
+      }
+      res.write(`event: scores\ndata: ${JSON.stringify(topScores)}\n\n`);
       send(screens, "remotes", { count: remotes.size });
       const ping = setInterval(() => res.write(": ping\n\n"), 20000);
       req.on("close", () => {
@@ -405,12 +412,13 @@ const server = http.createServer(async (req, res) => {
       return json(res, 200, screenSettings);
     }
 
-    // Screens hand over new scores here; all of them get the new list as a "scores" event.
+    // Screens hand over new scores here, or take some out; all screens and phones get the new list as a "scores" event.
     if (p === "/api/scores") {
       if (req.method === "POST") {
         // JSON only: other web sites can't send that here without permission.
         const s = /^application\/json/i.test(req.headers["content-type"] || "") && (await readBody(req, 64 * 1024));
         if (s && s.clear === true) setScores([]);
+        else if (s && s.remove && typeof s.remove === "object") setScores((topScores || []).filter((e) => scoreKey(e) !== scoreKey(s.remove)));
         else if (s && Array.isArray(s.add)) setScores(bestScores([...(topScores || []), ...s.add]));
         else return json(res, 400, { error: "Bad scores" });
         return json(res, 200, { ok: true });
