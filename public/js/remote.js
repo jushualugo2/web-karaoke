@@ -289,7 +289,7 @@ function search() {
     .map((s) => `<div class="item" data-n="${s[0]}"><span class="num">${pad(s[0])}</span><div class="meta"><b>${favs.has(s[0]) ? '<i class="star">★</i> ' : ""}${esc(s[1])}</b><span>${esc(s[2])}</span></div><button class="plus" data-add title="Reserve">＋</button></div>`)
     .join("");
   $("#resultsInfo").textContent = !songs.length
-    ? "Waiting for the song list from the main screen…"
+    ? "Waiting for the songs from the karaoke screen… Open it on the TV or laptop. If it's already open there, reload the page."
     : videos.length ? ""
     : !pool.length
       ? listMode === "fav" ? "No favorites yet. Tap a song, then ☆ Add to favorites." : "No songs sung yet."

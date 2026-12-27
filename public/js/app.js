@@ -2140,6 +2140,7 @@ function publishState() {
 function publishLibrary() {
   if (!remote.available) return;
   publishState(); // the remote's Settings list the videos and instruments
+  if (!catalogue.length) return; // still loading: the phones keep the list of another screen
   fetch("api/library", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -2243,13 +2244,12 @@ function connectRemote() {
   if (location.protocol === "file:") return;
   const es = new EventSource("api/events?role=screen");
   es.addEventListener("open", () => {
-    if (!remote.available) {
-      remote.available = true;
-      publishLibrary();
-      publishState();
-      refreshRemoteInfo();
-    }
-    publishLive(); // also after the server was restarted
+    // Every time it connects: a server that was restarted (an app update does that) knows nothing any more.
+    remote.available = true;
+    publishLibrary();
+    publishState();
+    refreshRemoteInfo();
+    publishLive();
   });
   setInterval(publishTime, 200);
   setInterval(() => remote.available && !document.hidden && refreshRemoteInfo(), 30000); // the Wi-Fi may change
