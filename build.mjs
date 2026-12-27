@@ -1,6 +1,14 @@
 // Bundles the third-party libraries into public/vendor so the app runs fully offline.
 import { build } from "esbuild";
-import { copyFileSync, mkdirSync } from "node:fs";
+import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+
+// The synth uses these two. TV browsers and phones older than Chrome 93 don't have them, and then
+// no soundfont loads. In both files, because the worklet runs in a world of its own.
+const OLD_BROWSERS = [
+  "Object.hasOwn||(Object.hasOwn=(o,k)=>Object.prototype.hasOwnProperty.call(o,k));",
+  'String.prototype.replaceAll||Object.defineProperty(String.prototype,"replaceAll",{writable:true,configurable:true,',
+  'value(a,b){return this.replace(a instanceof RegExp?a:new RegExp(String(a).replace(/[.*+?^${}()|[\\]\\\\]/g,"\\\\$&"),"g"),b)}});',
+].join("");
 
 mkdirSync("public/vendor", { recursive: true });
 
@@ -17,13 +25,14 @@ await build({
   bundle: true,
   format: "esm",
   minify: true,
+  banner: { js: OLD_BROWSERS },
   outfile: "public/vendor/libs.js",
   logLevel: "info",
 });
 
-copyFileSync(
-  "node_modules/spessasynth_lib/dist/spessasynth_processor.min.js",
+writeFileSync(
   "public/vendor/spessasynth_processor.min.js",
+  OLD_BROWSERS + "\n" + readFileSync("node_modules/spessasynth_lib/dist/spessasynth_processor.min.js", "utf8"),
 );
 console.log("Copied synth worklet processor.");
 

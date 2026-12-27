@@ -49,6 +49,8 @@ and nothing after it, for example `http://192.168.1.5:8080`.
 | Samsung (Tizen) | 2021 and older | 2022 and newer |
 | LG (webOS) | 2021 and older | 2022 and newer |
 
+**Sound on a TV:** a TV has little memory, so it doesn't load the whole soundfont. Each song first gets only the instruments it needs, which takes a few seconds. The sound is the same. Any other screen does this too when the whole soundfont doesn't fit. It needs a normal `.sf2` file (not `.sf3`).
+
 The APK can't be installed on Samsung or LG TVs. If the TV's browser is too old, plug in an Android TV box with the app,
 connect a laptop with an HDMI cable, or mirror the phone's screen.
 

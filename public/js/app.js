@@ -539,6 +539,12 @@ function buildLibrary() {
 
 let soundfontLoading = null; // promise while a soundfont is downloading/loading
 let soundfontLoadingPath = null;
+let soundfontError = ""; // why the last one didn't load
+function soundfontFailed(e, what) {
+  soundfontError = /allocation|out of memory/i.test(e.message) ? "not enough free memory on this device" : e.message;
+  $("#setSoundfontStatus").textContent = `${what}: ${soundfontError}`;
+  toast(`Soundfont error: ${soundfontError}`, true);
+}
 function loadSoundfontEntry(entry) {
   const p = loadSoundfontEntryNow(entry).finally(() => {
     if (soundfontLoading === p) soundfontLoading = soundfontLoadingPath = null;
@@ -573,30 +579,57 @@ async function touchSoundfontCache(path, size) {
   kvSet("sf-list", list).catch(() => {});
 }
 
-/** Downloads with progress; returns an ArrayBuffer. */
-async function download(url, onProgress) {
+/** Downloads with progress into one ArrayBuffer: a TV has no memory for a soundfont twice. */
+async function download(url, size, onProgress) {
   const r = await fetch(url);
   if (!r.ok) throw new Error(`Download failed (${r.status})`);
-  const total = Number(r.headers.get("content-length")) || 0;
+  const total = Number(r.headers.get("content-length")) || size || 0;
   const reader = r.body.getReader();
-  const chunks = [];
+  let out = new Uint8Array(total || 1048576);
   let got = 0;
   for (;;) {
     const { done, value } = await reader.read();
     if (done) break;
-    chunks.push(value);
+    if (got + value.length > out.length) { // longer than announced
+      const more = new Uint8Array(Math.max(got + value.length, out.length * 2));
+      more.set(out);
+      out = more;
+    }
+    out.set(value, got);
     got += value.length;
     onProgress(got, total);
   }
-  const out = new Uint8Array(got);
-  let off = 0;
-  for (const c of chunks) out.set(c, off), (off += c.length);
-  return out.buffer;
+  if (total && got < total) throw new Error("the download stopped halfway");
+  return got === out.length ? out.buffer : out.buffer.slice(0, got);
+}
+
+/** TVs have little memory for a web page, and a 32-bit browser is one on a TV or a small box. */
+const smallScreenDevice = /VIDAA|SmartTV|\bTV\b|Tizen|Web0S|NetCast|\bAFT|CrKey/i.test(navigator.userAgent) || /armv[67]/i.test(navigator.platform);
+
+/** Only the index of the soundfont; every song then brings its instruments. False: not possible with this one. */
+async function loadSoundfontLite(entry) {
+  bootSay("Loading the sound…", 0.6);
+  try {
+    await engine.loadSoundfontLite(entry.url, entry.path);
+  } catch (e) {
+    console.warn("Light soundfont failed", e);
+    return false;
+  }
+  soundfontError = "";
+  if (/^Soundfont error/.test(bootToast?.[0])) bootToast = null; // it plays after all
+  $("#setSoundfontStatus").textContent = `Using ${entry.name}. To save memory on this screen, each song loads its own instruments.`;
+  return true;
 }
 
 async function loadSoundfontEntryNow(entry) {
-  const status = $("#setSoundfontStatus");
   if (!entry.url) return loadSoundfontFile(await entry.file(), entry.path);
+  if (smallScreenDevice && (await loadSoundfontLite(entry))) return;
+  await loadSoundfontWhole(entry);
+  if (engine.soundfontName !== entry.path && !smallScreenDevice) await loadSoundfontLite(entry); // not enough memory?
+}
+
+async function loadSoundfontWhole(entry) {
+  const status = $("#setSoundfontStatus");
 
   // The server is this same device (the phone's own screen): read it straight from
   // storage, no Wi-Fi involved and no second copy in the browser.
@@ -605,14 +638,13 @@ async function loadSoundfontEntryNow(entry) {
   if (sameDevice) {
     let buffer;
     try {
-      buffer = await download(entry.url, (got, total) => {
+      buffer = await download(entry.url, entry.size, (got, total) => {
         const pct = Math.min(100, Math.floor((got / (total || entry.size || 1)) * 100));
         status.textContent = `Loading ${entry.name} from this device… ${pct}% of ${mb} MB`;
         bootSay(`Loading the sound… ${pct}%`, 0.3 + pct * 0.006);
       });
     } catch (e) {
-      status.textContent = `Could not read ${entry.name}: ${e.message}`;
-      toast(`Soundfont error: ${e.message}`, true);
+      soundfontFailed(e, `Could not read ${entry.name}`);
       return;
     }
     kvSet("soundfont", null).catch(() => {}); // drop a copy an older version saved
@@ -630,17 +662,15 @@ async function loadSoundfontEntryNow(entry) {
   if (buffer) touchSoundfontCache(entry.path, buffer.byteLength);
   if (!buffer) {
     try {
-      buffer = await download(entry.url, (got, total) => {
+      buffer = await download(entry.url, entry.size, (got, total) => {
         const pct = Math.min(100, Math.floor((got / (total || entry.size || 1)) * 100));
         status.textContent = `Downloading ${entry.name} from the server over Wi-Fi… ${pct}% of ${mb} MB (only the first time)`;
         bootSay(`Loading the sound… ${pct}%${mb > 0 ? ` of\u00a0${mb}\u00a0MB` : ""}`, 0.3 + pct * 0.006, "This is only slow the first time on this screen.");
       });
     } catch (e) {
-      status.textContent = `Could not download ${entry.name}: ${e.message}`;
-      toast(`Soundfont error: ${e.message}`, true);
+      soundfontFailed(e, `Could not download ${entry.name}`);
       return;
     }
-    status.textContent = `Saving ${entry.name} in this browser…`;
     // Saved before loading: the synth may take over (detach) the buffer.
     status.textContent = `Saving ${entry.name} in this browser…`;
     await saveSoundfontCache(entry.path, key, buffer);
@@ -660,8 +690,7 @@ async function loadSoundfontBuffer(buffer, label, name) {
     await engine.loadSoundfont(buffer, name);
     status.textContent = `Using ${label}`;
   } catch (e) {
-    status.textContent = `Could not load ${label}: ${e.message}`;
-    toast(`Soundfont error: ${e.message}`, true);
+    soundfontFailed(e, `Could not load ${label}`);
   }
 }
 
@@ -1058,7 +1087,7 @@ function renderQueue() {
       (s, i) =>
         `<li data-i="${i}"><span class="pos">${i + 1}</span><div class="meta"><div class="t">${esc(s.title)}</div>` +
         `<div class="a"><span class="num">${s.number != null ? pad(s.number) : s.kind === "youtube" ? "YouTube" : ""}</span> ${s.singer ? `<span class="singer">🎤 ${esc(s.singer)}</span> ` : ""}${esc(s.artist)}</div></div>` +
-        `<div class="row-btns"><button data-q="play" title="Play now">▶</button><button data-q="top" title="Sing this next">⇧ Next</button><button data-q="del" title="Remove">✕</button></div></li>`,
+        `<div class="row-btns"><button data-q="play" title="Play now">▶</button><button data-q="top" title="Sing this next">↑ Next</button><button data-q="del" title="Remove">×</button></div></li>`,
     )
     .join("");
   $("#queueEmpty").hidden = queue.length > 0;
@@ -1211,6 +1240,7 @@ async function startSong(song) {
 
     if (song.kind === "midi") {
       bg.setPaused(false); // the song before may have been a video
+      if (!engine.hasSoundfont && !soundfontLoading && lib?.soundfonts.length) updateSoundfontList(); // once more: maybe it was only the Wi-Fi
       if (!engine.hasSoundfont && soundfontLoading) {
         // Still downloading (large soundfonts take a while over Wi-Fi): wait instead of complaining.
         if (!booting) toast("Loading the soundfont… the song starts when it's ready.");
@@ -1218,9 +1248,10 @@ async function startSong(song) {
         if (token !== playToken) return;
       }
       if (!engine.hasSoundfont) {
-        toast("No soundfont loaded. Add an .sf2 file to the sound/ folder or load one in Settings.", true);
-        openPanel("settings");
+        toast(lib?.soundfonts.length ? `This screen couldn't load the soundfont: ${soundfontError}. Reload the page to try again.` : "No soundfont loaded. Add an .sf2 file to the sound/ folder or load one in Settings.", true, 9000);
+        if (!lib?.soundfonts.length) openPanel("settings");
         now = null;
+        updateHud();
         updateIdle();
         publishState();
         publishLive();
@@ -1238,7 +1269,14 @@ async function startSong(song) {
       lyricsView.load(lyr.lines);
       publishLive();
       showTitleCard(song, lyr);
-      await engine.playMidi(buf, song.entry.name);
+      const slow = setTimeout(() => (instrumentsAsked = true), 600);
+      try {
+        await engine.playMidi(buf, song.entry.name);
+      } finally {
+        clearTimeout(slow);
+        if (token === playToken) instrumentsAsked = false;
+      }
+      if (token !== playToken) return;
       startScore(token);
     } else {
       if (song.entry.lrc) {
@@ -1270,6 +1308,11 @@ async function startSong(song) {
   }
 }
 
+// On a TV a song first fetches its instruments. Only worth saying when it takes a moment.
+let instrumentsAsked = false;
+engine.onInstruments = (p) => {
+  if (instrumentsAsked) toast(p < 1 ? `Loading the instruments… ${Math.floor(p * 100)}%` : "Here we go!", false, p < 1 ? 8000 : 900);
+};
 engine.onQualityDrop = (name) => {
   toast(`The sound was choppy, so sound quality is now ${name[0].toUpperCase() + name.slice(1)}.`);
   applySettings(); // refresh "now: …" in Settings
@@ -1477,7 +1520,7 @@ async function removeScores(entry) {
 
 function renderTop() {
   $("#topList").innerHTML = scores.list.map((s, i) =>
-    `<li><span class="pos">${["🥇", "🥈", "🥉"][i] || i + 1}</span><div class="meta"><div class="t">${esc(s.singer)}</div><div class="a">${esc(s.title)}</div></div><b class="points">${s.score}</b><div class="row-btns"><button data-del="${i}" title="Delete" aria-label="Delete">✕</button></div></li>`).join("");
+    `<li><span class="pos">${["🥇", "🥈", "🥉"][i] || i + 1}</span><div class="meta"><div class="t">${esc(s.singer)}</div><div class="a">${esc(s.title)}</div></div><b class="points">${s.score}</b><div class="row-btns"><button data-del="${i}" title="Delete" aria-label="Delete">×</button></div></li>`).join("");
   $("#topEmpty").hidden = scores.list.length > 0;
   $("#topTools").hidden = !scores.list.length;
   ranking.show(scores.list, scores.latest);

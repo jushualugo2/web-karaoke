@@ -10,6 +10,7 @@ import {
   SpessaSynthProcessor, SpessaSynthSequencer, SoundBankLoader, BasicSoundBank, BasicMIDI,
 } from "../vendor/libs.js";
 import { YouTubePlayer } from "./yt-player.js";
+import { LiteBank } from "./lite-bank.js";
 
 // Sound quality presets. Each voice is one sample playing; big soundfonts stack several
 // per note, so a slow phone runs out of time and the sound crackles.
@@ -218,6 +219,9 @@ class MainThreadMidi {
     this.node.onaudioprocess = (ev) => this._render(ev.outputBuffer);
     this.node.connect(ctx.destination);
     this.hasBank = false;
+    this.lite = null; // a LiteBank: every song first fetches its samples
+    this.loading = 0; // the song that is doing that now
+    this._songs = 0;
   }
 
   _render(out) {
@@ -232,7 +236,15 @@ class MainThreadMidi {
   }
 
   async loadSoundfont(buffer) {
-    const bank = SoundBankLoader.fromArrayBuffer(buffer);
+    this._setBank(SoundBankLoader.fromArrayBuffer(buffer), null);
+  }
+
+  async loadLite(url) {
+    const lite = await LiteBank.open(url);
+    this._setBank(lite.bank, lite);
+  }
+
+  _setBank(bank, lite) {
     if (this.hasBank) {
       try {
         this.synth.soundBankManager.deleteSoundBank("main");
@@ -240,11 +252,21 @@ class MainThreadMidi {
     }
     this.synth.soundBankManager.addSoundBank(bank, "main");
     this.hasBank = true;
+    this.lite = lite;
   }
 
-  async play(buffer, fileName, rate) {
+  async play(buffer, fileName, rate, onProgress) {
     const midi = BasicMIDI.fromArrayBuffer(buffer, fileName);
     this.synth.stopAll(true);
+    if (this.lite) {
+      const me = (this.loading = ++this._songs);
+      try {
+        await this.lite.load(midi, this.synth, onProgress, () => this.loading !== me);
+        if (this.loading !== me) return; // stopped, or another song
+      } finally {
+        if (this.loading === me) this.loading = 0;
+      }
+    }
     try { midi.preloadSynth(this.synth); } catch { /* plays anyway, just prepares samples later */ }
     this.seq.loadNewSongList([midi]);
     this.seq.loopCount = 0;
@@ -254,14 +276,15 @@ class MainThreadMidi {
   }
 
   stop() {
+    this.loading = 0;
     this.seq.pause();
     this.synth.stopAll(true);
   }
   pause() { this.seq.pause(); }
-  resume() { this.seq.play(); }
+  resume() { if (!this.loading) this.seq.play(); }
   get paused() { return this.seq.paused; }
   // The rendered time runs one buffer ahead of what is heard.
-  get time() { return Math.max(0, this.seq.currentTime - (this.bufferSize / this.ctx.sampleRate) * this.seq.playbackRate); }
+  get time() { return this.loading ? 0 : Math.max(0, this.seq.currentTime - (this.bufferSize / this.ctx.sampleRate) * this.seq.playbackRate); }
   set time(t) { this.seq.currentTime = t; }
   get duration() { return this.seq.duration || 0; }
   set rate(r) { this.seq.playbackRate = r; }
@@ -393,6 +416,14 @@ export class Engine {
     this.soundfontName = name;
   }
 
+  /** Only the soundfont's index; each song fetches its instruments. Much less memory, but a short wait before a song. */
+  async loadSoundfontLite(url, name) {
+    await this.init();
+    if (!this.midi.loadLite) throw new Error("not possible here");
+    await this.midi.loadLite(url);
+    this.soundfontName = name;
+  }
+
   async resume() {
     if (this.ctx?.state === "suspended") await this.ctx.resume();
   }
@@ -403,7 +434,7 @@ export class Engine {
     await this.resume();
     this.stop();
     this.mode = "midi";
-    this._endToken++;
+    const token = ++this._endToken;
     try {
       this.song = BasicMIDI.fromArrayBuffer(buffer.slice(0), fileName); // parsed, for the melody and the score
       this.melodyChannels = findMelody(this.song);
@@ -411,7 +442,8 @@ export class Engine {
       this.song = null;
       this.melodyChannels = [];
     }
-    await this.midi.play(buffer, fileName, this.tempo);
+    await this.midi.play(buffer, fileName, this.tempo, (p) => this.onInstruments?.(p));
+    if (this.mode !== "midi" || token !== this._endToken) return; // another song was started while this one loaded
     this._applyQuality(); // the warm-up resets the synth
     this.applyKey();
     this.applyMelody();

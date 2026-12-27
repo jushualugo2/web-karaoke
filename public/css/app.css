@@ -316,10 +316,11 @@ body.clean #skipInterlude, body.clean #idlePick, body.clean #idleStart, body.cle
 @media (max-height: 500px) {
   #panel-songs header, #panel-queue header { padding: 6px 10px; gap: 6px; }
   #panel-songs header .tabs button, #panel-songs header .close, #panel-queue header .tabs button, #panel-queue header .close { padding: 3px 10px; font-size: 14px; }
+  #panel-songs header .close, #panel-queue header .close { font-size: 20px; }
   .tools { padding: 6px 12px; } .tools label small { display: none; }
   #panel-songs header input, #panel-songs header .primary { padding: 5px 10px; font-size: 15px; }
 }
-.panel .close { margin-left: auto; background: transparent; border: 0; font-size: 18px; }
+.panel .close { margin-left: auto; background: transparent; border: 0; font-size: 26px; line-height: 1; }
 .list-help { padding: 6px 16px; font-size: 13px; border-bottom: 1px solid var(--line); }
 .empty { padding: 40px 24px; text-align: center; color: var(--muted); }
 
@@ -348,6 +349,7 @@ body.clean #skipInterlude, body.clean #idlePick, body.clean #idleStart, body.cle
 .kind { font-size: 11px; color: var(--muted); border: 1px solid var(--line); border-radius: 6px; padding: 1px 6px; text-transform: uppercase; }
 .row-btns { display: flex; gap: 4px; flex-shrink: 0; }
 .row-btns button { padding: 4px 9px; font-size: 13px; border-radius: 8px; }
+.row-btns button[data-q="del"], .row-btns button[data-del]:not(.sure) { font-size: 20px; line-height: 1; }
 button.sure, .row-btns button.sure { background: #d32a50; border-color: transparent; color: #fff; font-weight: 700; }
 .row-btns button.res { background: linear-gradient(135deg, var(--accent), #b44dff); border-color: transparent; color: #fff; font-weight: 700; }
 
