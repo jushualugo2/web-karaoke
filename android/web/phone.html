@@ -93,6 +93,10 @@
   .tile.set { grid-column: 1 / -1; flex-direction: row; gap: 14px; padding: 13px 18px; text-align: left; background: rgba(255,255,255,.07); border: 1px solid rgba(255,255,255,.12); }
   .tile.set i { font-size: 26px; } .tile.set small { display: block; font-weight: 500; font-size: 13px; opacity: .75; }
 
+  #micBar { position: relative; overflow: hidden; width: 100%; margin-bottom: 14px; padding: 12px; border: 1px solid var(--line); border-radius: 16px; background: var(--card); color: inherit; font: inherit; font-weight: 600; }
+  #micBar i { position: absolute; left: 0; bottom: 0; width: 100%; height: 3px; clip-path: inset(0 100% 0 0); background: linear-gradient(90deg, #4ade80 60%, #ffd34d 85%, #ff4d4d 97%); }
+  #micBar.ask { background: #ffd34d; color: #2a1240; } #micBar.ask i { display: none; }
+
   /* Library */
   .head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
   .head h2 { margin: 0; font-size: 17px; }
@@ -185,6 +189,8 @@
 
   <div id="upd" hidden><i style="font-style:normal;font-size:24px">🚀</i><span class="txt"><b id="updTitle">Update available</b><small id="updSub"></small></span><button id="updGo">Update</button></div>
 
+  <button id="micBar" hidden><span></span><i></i></button>
+
   <div class="actions">
     <button class="tile sing" id="openScreen"><i>📺</i>Sing here</button>
     <button class="tile remote" id="openRemote"><i>📱</i>Remote</button>
@@ -227,6 +233,8 @@
 
 <script type="module">
 import { qrcode } from "./vendor/libs.js";
+import { micInBar } from "./js/phone-mic.js";
+import { listen } from "./js/events.js";
 const $ = (s) => document.querySelector(s);
 const A = window.Android;
 const info = () => (A ? JSON.parse(A.info()) : { running: true, port: location.port, addresses: [location.hostname], storage: true, folderFound: true, folder: "/storage/emulated/0/WebKaraoke" });
@@ -509,6 +517,13 @@ else if (A?.hasPin && !A.hasPin() && !localStorage.getItem("pinPromptHidden")) $
 window.onAndroidResume = () => { updShow(); A?.rescan(); lastKey = ""; refresh(); };
 refresh();
 setInterval(refresh, 3000);
+
+// This page listens for the score too, so it goes on when Remote is closed. Only once the microphone was allowed
+// (Remote asks for it): nobody expects that question here.
+if (!A || info().mic) {
+  const mic = micInBar($("#micBar"));
+  listen("api/events?role=mic", { state: (e) => mic.state(JSON.parse(e.data) || {}), time: (e) => mic.time(JSON.parse(e.data)) });
+}
 $("#openScreen").focus();
 </script>
 </body>

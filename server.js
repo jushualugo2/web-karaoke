@@ -228,6 +228,7 @@ function setScores(list) {
 const isLocal = (req) => ["127.0.0.1", "::1", "::ffff:127.0.0.1"].includes(req.socket.remoteAddress);
 const screens = new Set(); // SSE clients: main screens
 const remotes = new Set(); // SSE clients: phone remotes
+const remoteCount = () => [...remotes].filter((r) => !r.onlyMic).length;
 
 function lanAddresses() {
   const out = [];
@@ -340,7 +341,9 @@ const server = http.createServer(async (req, res) => {
 
     // Server-sent event stream. role=screen for the main screen, role=remote for phones.
     if (p === "/api/events" && req.method === "GET") {
+      // role=mic: the start page of the phone app, which only listens for the score. It doesn't count as a remote.
       const role = url.searchParams.get("role") === "screen" ? "screen" : "remote";
+      res.onlyMic = url.searchParams.get("role") === "mic";
       res.writeHead(200, {
         "Content-Type": "text/event-stream",
         "Cache-Control": "no-store",
@@ -354,12 +357,12 @@ const server = http.createServer(async (req, res) => {
         res.write(`event: library\ndata: ${JSON.stringify({ version: libraryVersion })}\n\n`);
       }
       res.write(`event: scores\ndata: ${JSON.stringify(topScores)}\n\n`);
-      send(screens, "remotes", { count: remotes.size });
-      const ping = setInterval(() => res.write(": ping\n\n"), 20000);
+      send(screens, "remotes", { count: remoteCount() });
+      const ping = setInterval(() => res.write("event: ping\ndata: 1\n\n"), 10000); // the pages notice when it stays away
       req.on("close", () => {
         clearInterval(ping);
         set.delete(res);
-        send(screens, "remotes", { count: remotes.size });
+        send(screens, "remotes", { count: remoteCount() });
       });
       return;
     }
@@ -447,7 +450,7 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (p === "/api/info") {
-      return json(res, 200, { port: PORT, addresses: lanAddresses(), remotes: remotes.size, songFolder: !!songDir });
+      return json(res, 200, { port: PORT, addresses: lanAddresses(), remotes: remoteCount(), songFolder: !!songDir });
     }
 
     if (p === "/api/youtube/key") {

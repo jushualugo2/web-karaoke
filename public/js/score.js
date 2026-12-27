@@ -10,8 +10,9 @@ export class Mic {
     this.ctx = ctx;
     this.stream = null;
     this.analyser = null;
-    this.denied = false;
+    this.denied = false; // not allowed, or there is none
     this._buf = null;
+    this._patience = 10000;
   }
 
   /** Browsers only offer the microphone on the device itself or over https. */
@@ -19,10 +20,11 @@ export class Mic {
     return !!navigator.mediaDevices?.getUserMedia;
   }
 
-  /** Asks for the microphone once. Resolves true if it can listen. */
+  /** Asks for the microphone once. Resolves true if it can listen. False without `denied`: another app has it now. */
   async enable() {
     if (this.analyser) return true;
     if (this.denied || !Mic.possible) return false;
+    this._tried = performance.now();
     try {
       // One question at a time, also when the next song starts while it is still open.
       this._asking ??= navigator.mediaDevices.getUserMedia({
@@ -31,14 +33,16 @@ export class Mic {
         audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
       });
       this.stream = await this._asking;
-    } catch {
-      this.denied = true;
+    } catch (e) {
+      this.denied = ["NotAllowedError", "SecurityError", "NotFoundError"].includes(e?.name);
       return false;
     } finally {
       this._asking = null;
     }
     if (this.analyser) return true;
-    const src = this.ctx.createMediaStreamSource(this.stream);
+    const stream = this.stream;
+    stream.getTracks().forEach((t) => (t.onended = () => stream === this.stream && this.disable())); // taken away
+    const src = this.ctx.createMediaStreamSource(stream);
     this.analyser = this.ctx.createAnalyser();
     this.analyser.fftSize = 2048;
     src.connect(this.analyser); // measured only, never played back
@@ -46,7 +50,15 @@ export class Mic {
     return true;
   }
 
+  /** True while it hears. Else it asks for the microphone again every 2 seconds: a call or another app may have taken it. */
+  alive() {
+    if (this.analyser) return true;
+    if (!this.denied && !this._asking && performance.now() - this._tried > 2000) this.enable();
+    return false;
+  }
+
   disable() {
+    this._quiet = 0;
     this.stream?.getTracks().forEach((t) => t.stop());
     this.stream = null;
     this.analyser = null;
@@ -63,7 +75,18 @@ export class Mic {
       peak = Math.max(peak, Math.abs(buf[i]));
     }
     const rms = Math.sqrt(sum / buf.length);
+    if (peak > 0) this._quiet = 0, (this._patience = 10000);
+    else if (this.ctx.state === "running") this._silence();
     return { rms, peak, f: rms < 0.008 ? 0 : this._pitch() };
+  }
+
+  /** Not even noise: the line is dead (a real microphone always has some). Starts it again, each time more patiently. */
+  _silence() {
+    const at = performance.now();
+    this._quiet ||= at;
+    if (at - this._quiet < this._patience) return;
+    this._patience = Math.min(this._patience * 2, 120000);
+    this.disable();
   }
 
   /** YIN on a 4x decimated signal. */
@@ -166,11 +189,11 @@ export class Scorer {
     this.far = null;
     this.notes = notes;
     this.judge = new Judge(notes);
-    if (!mic.analyser || !notes.length) return;
+    if (!notes.length) return;
     this.on = true;
     this._timer = setInterval(() => {
       const c = clock();
-      if (!c.playing) return;
+      if (!c.playing || !mic.alive()) return;
       const { rms, f } = mic.read();
       this.judge.check(c.t, c.key, rms, f);
     }, 1000 / RATE);
@@ -182,12 +205,14 @@ export class Scorer {
     this.notes = notes;
     this.far = [];
     this.on = notes.length > 0;
+    this.heardAt = 0;
     // Some melodies have two notes at a time, and only one of them can be met: count those that can.
     const all = new Judge(notes), end = all.ends[notes.length - 1] || 0;
     for (let t = 0; t < end; t += 1 / RATE) all.check(t, 0, 0, 0);
     this.possible = all.met.size;
   }
   hear(t, key, rms, f) {
+    this.heardAt = performance.now();
     if (this.on && this.far && this.far.length < RATE * 1800) this.far.push([t, key, rms, f]);
   }
 
@@ -203,14 +228,14 @@ export class Scorer {
     return n.length > 0 && t >= n[Math.ceil(n.length * 0.95) - 1].e;
   }
 
-  /** As Judge.result(). A phone that missed half of the melody gives no score: that wouldn't be fair. */
+  /** As Judge.result(). A phone that heard less than a quarter of the melody gives no score: that wouldn't be fair. */
   result() {
     if (!this.far) return this.judge?.result() || null;
     let best = null;
     for (const late of DELAYS) {
       const j = new Judge(this.notes);
       for (const [t, key, rms, f] of this.far) j.check(t - late, key, rms, f);
-      const r = j.met.size * 2 >= this.possible ? j.result() : null;
+      const r = j.met.size * 4 >= this.possible ? j.result() : null;
       if (r && (!best || r.score > best.score)) best = r;
     }
     return best;

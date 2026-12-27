@@ -1,16 +1,18 @@
 // Audio engine: MIDI/KAR through an SF2 synthesizer, plus audio/video files and YouTube videos.
 //
-// Two MIDI back-ends:
+// Three MIDI back-ends:
 // - WorkletMidi: runs the synth in an AudioWorklet (smooth). Browsers only allow this
 //   on secure pages: https:// or http://localhost.
-// - MainThreadMidi: renders in a ScriptProcessorNode. Works on any page, including
-//   http://<phone-ip>:8080 opened on a TV or laptop.
+// - WorkerMidi: the synth has a thread of its own and works a little ahead (worker-midi.js). For any
+//   other page, like http://<phone-ip>:8080 opened on a TV or laptop.
+// - MainThreadMidi: renders in a ScriptProcessorNode, when neither of them starts.
 import {
   WorkletSynthesizer, Sequencer,
   SpessaSynthProcessor, SpessaSynthSequencer, SoundBankLoader, BasicSoundBank, BasicMIDI,
 } from "../vendor/libs.js";
 import { YouTubePlayer } from "./yt-player.js";
 import { LiteBank } from "./lite-bank.js";
+import { WorkerMidi } from "./worker-midi.js";
 
 // Sound quality presets. Each voice is one sample playing; big soundfonts stack several
 // per note, so a slow phone runs out of time and the sound crackles.
@@ -334,22 +336,19 @@ export class Engine {
   async _init() {
     this.ctx = new AudioContext({ latencyHint: "playback" });
     const onEnded = () => this.mode === "midi" && this._finish();
-    const canWorklet = window.isSecureContext && this.ctx.audioWorklet;
-    if (canWorklet) {
+    const ways = [["worker", WorkerMidi], ["main-thread", MainThreadMidi]];
+    if (window.isSecureContext && this.ctx.audioWorklet) ways.unshift(["worklet", WorkletMidi]);
+    for (const [name, Way] of ways) {
       try {
-        const midi = new WorkletMidi();
+        const midi = new Way();
         await midi.init(this.ctx, onEnded);
         this.midi = midi; // only now: a phone may already ask for another key or volume
-        this.backend = "worklet";
+        this.backend = name;
+        break;
       } catch (e) {
-        console.warn("AudioWorklet synth failed, using main-thread synth", e);
+        if (Way === MainThreadMidi) throw e;
+        console.warn(`Synth: no ${name}`, e);
       }
-    }
-    if (!this.midi) {
-      const midi = new MainThreadMidi();
-      await midi.init(this.ctx, onEnded);
-      this.midi = midi;
-      this.backend = "main-thread";
     }
     this.midi.gain = this.volume;
     this._applyQuality();
@@ -367,21 +366,25 @@ export class Engine {
     this._applyQuality();
   }
 
+  /** How often the sound had a gap, or null when the browser doesn't tell. */
+  get drops() {
+    return this.midi?.drops ?? this.ctx?.playbackStats?.underrunEvents ?? null;
+  }
+
   /**
-   * Auto quality, second half: where the browser reports audio drops (AudioContext.playbackStats),
-   * watch them while a song plays. If the sound keeps dropping, step down one level and remember it.
+   * Auto quality, second half: watch for gaps while a song plays. If the sound keeps dropping, or the synth
+   * needs almost all of its time, step down one level and remember it.
    */
   _watchDrops() {
     clearInterval(this._dropTimer);
-    const stats = this.ctx?.playbackStats;
-    if (!stats || typeof stats.underrunEvents !== "number") return;
+    if (this.drops === null) return;
     const startedAt = performance.now();
-    let last = stats.underrunEvents;
+    let last = this.drops;
     const recent = []; // [time, drops]
     this._dropTimer = setInterval(() => {
       if (this.mode !== "midi") return clearInterval(this._dropTimer);
-      const now = performance.now(), n = this.ctx.playbackStats.underrunEvents;
-      const d = n - last;
+      const now = performance.now(), n = this.drops;
+      const d = n - last + (this.midi.busy > 0.85 ? 3 : 0);
       last = n;
       if (this.midi.paused || now - startedAt < 3000) return; // the silent warm-up may drop, harmlessly
       recent.push([now, d]);
@@ -391,7 +394,7 @@ export class Engine {
       localStorage.setItem("wk-auto-step", String(autoStep() + 1));
       recent.length = 0;
       this._applyQuality();
-      console.info(`[quality] ${drops} drops in 10 s, lowered to ${this.qualityUsed}`);
+      console.info(`[quality] ${drops} drops in 10 s, synth ${this.midi.busy?.toFixed(2)}, lowered to ${this.qualityUsed}`);
       this.onQualityDrop?.(this.qualityUsed);
     }, 2000);
   }
@@ -447,6 +450,7 @@ export class Engine {
     this._applyQuality(); // the warm-up resets the synth
     this.applyKey();
     this.applyMelody();
+    this.midi.go?.();
     this._watchDrops();
   }
 

@@ -728,14 +728,28 @@ class Chip {
     const gl = (this.gl = canvas.getContext("webgl", { alpha: false, antialias: false, depth: false, stencil: false, failIfMajorPerformanceCaveat: real }));
     if (!gl || !gl.getShaderPrecisionFormat(gl.FRAGMENT_SHADER, gl.HIGH_FLOAT)?.precision) throw new Error("no WebGL");
     this.programs = new Map();
+    this.asks = gl.getExtension("KHR_parallel_shader_compile"); // tells whether a program is ready
     gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW); // one triangle over everything
     gl.enableVertexAttribArray(0);
     gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
   }
 
-  _program(id) {
-    if (this.programs.has(id)) return this.programs.get(id);
+  /**
+   * Whether the scene can be drawn yet. The graphics chip translates its program first, which takes a TV up to
+   * a second. Asking for the result too early would hold up the whole page until then.
+   */
+  ready(id) {
+    const gl = this.gl, p = this.programs.get(id) || this._translate(id);
+    if (p.R) return true;
+    if (this.asks ? !gl.getProgramParameter(p.prog, this.asks.COMPLETION_STATUS_KHR) : performance.now() - p.since < 400) return false;
+    if (!gl.getProgramParameter(p.prog, gl.LINK_STATUS) && !gl.isContextLost()) throw new Error(`${id}: ${gl.getAttachedShaders(p.prog).map((x) => gl.getShaderInfoLog(x)).join(" ")}`);
+    p.R = gl.getUniformLocation(p.prog, "R") || true;
+    p.T = gl.getUniformLocation(p.prog, "T");
+    return true;
+  }
+
+  _translate(id) {
     const gl = this.gl, prog = gl.createProgram();
     for (const [type, code] of [[gl.VERTEX_SHADER, "attribute vec2 a; void main() { gl_Position = vec4(a, 0, 1); }"], [gl.FRAGMENT_SHADER, `${GLSL}${SCENES[id].shader}\n  gl_FragColor = vec4(c + (hash(gl_FragCoord.xy) - .5) / 170., 1); }`]]) { // a little grain: no stripes in dark colours
       const sh = gl.createShader(type);
@@ -745,21 +759,21 @@ class Chip {
     }
     gl.bindAttribLocation(prog, 0, "a");
     gl.linkProgram(prog);
-    if (!gl.getProgramParameter(prog, gl.LINK_STATUS) && !gl.isContextLost()) throw new Error(`${id}: ${gl.getAttachedShaders(prog).map((x) => gl.getShaderInfoLog(x)).join(" ")}`);
-    const p = { prog, R: gl.getUniformLocation(prog, "R"), T: gl.getUniformLocation(prog, "T") };
+    const p = { prog, since: performance.now(), R: null, T: null };
     this.programs.set(id, p);
     return p;
   }
 
+  /** Only once ready(id) is true. */
   draw(id, w, h, t) {
-    const gl = this.gl, p = this._program(id);
+    const gl = this.gl, p = this.programs.get(id);
     if (this.canvas.width !== w || this.canvas.height !== h) {
       this.canvas.width = w;
       this.canvas.height = h;
     }
     gl.viewport(0, 0, w, h);
     gl.useProgram(p.prog);
-    gl.uniform2f(p.R, w, h);
+    if (p.R !== true) gl.uniform2f(p.R, w, h);
     gl.uniform1f(p.T, t);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   }
@@ -776,6 +790,7 @@ export async function pictures(find) {
     const c = find(id), ctx = c.getContext("2d"), s = SCENES[id], w = c.width, h = c.height;
     try {
       if (s.shader) {
+        while (!chip.ready(id)) await new Promise((r) => setTimeout(r, 50));
         chip.draw(id, w * 2, h * 2, 12);
         ctx.drawImage(chip.canvas, 0, 0, w, h);
       } else {
@@ -788,18 +803,21 @@ export async function pictures(find) {
 }
 
 // When the browser can't keep up, the background gives way step by step: [size, pictures per second].
-const EASIER = [[1, 30], [0.7, 20], [0.5, 12], [0.5, 0]];
+const EASIER = [[1, 30], [0.7, 30], [0.6, 20], [0.5, 12], [0.5, 0]];
 const LATE_MS = 45; // the screen shows fewer than 22 pictures a second
 
 export class SceneRenderer {
   constructor(canvas) {
     this.canvas = canvas;
     this.ctx = canvas.getContext("2d");
-    this.id = null;
+    this.id = null; // the scene in the picture
+    this.next = null; // the one that is getting ready
     this.state = null;
     this.light = false; // a slow device: smaller, and half as many pictures
     this.still = false;
     this.easier = 0; // how far it gave way
+    this.least = 0; // a slow screen starts here
+    this.onEasier = null;
     this._raf = 0;
     this._last = 0;
     this._t0 = performance.now() - 8000; // starts where there is something to see
@@ -811,21 +829,45 @@ export class SceneRenderer {
     return !!SCENES[id] && (!SCENES[id].shader || !!this._chip());
   }
 
+  /** Shows a scene as soon as it is ready. Until then the one before goes on. */
   start(id) {
-    if (!this.can(id)) id = "stage";
+    this.next = this.can(id) ? id : "stage";
+    if (!this._raf) this._raf = requestAnimationFrame(this._loop);
+    this._change();
+  }
+
+  _change() {
+    const id = this.next, chip = !!SCENES[id].shader;
+    try {
+      if (chip && !this.chip.ready(id)) return;
+    } catch (e) {
+      console.warn("Background", e);
+      return this._giveUp();
+    }
+    this.next = null;
     if (id !== this.id) {
       this.id = id;
       this.state = SCENES[id].init?.();
     }
-    const chip = !!SCENES[id].shader;
     this.canvas.classList.toggle("on", !chip);
     this.chip?.canvas.classList.toggle("on", chip);
     this._last = 0;
     this._slow = this._seen = 0;
-    if (!this._raf) this._raf = requestAnimationFrame(this._loop);
+  }
+
+  /** A slow screen: 1 for a smaller picture from the start. */
+  startAt(least) {
+    this.least = least;
+    this.easier = Math.max(this.easier, least);
+  }
+
+  /** For the next song: maybe the browser was only busy for a while. */
+  tryMore() {
+    if (this.easier > this.least) this.easier--;
   }
 
   stop() {
+    this.next = null;
     this.canvas.classList.remove("on");
     this.chip?.canvas.classList.remove("on");
     cancelAnimationFrame(this._raf);
@@ -855,7 +897,7 @@ export class SceneRenderer {
     this.chip?.canvas.remove();
     this.chip = null;
     this.noChip = true;
-    if (this.running) this.start(this.id);
+    if (this.running) this.start(this.next || this.id);
   }
 
   /** Counts pictures that came late, whatever the reason, and does less if there are too many. */
@@ -870,6 +912,7 @@ export class SceneRenderer {
       this.easier++;
       this._last = 0;
       console.info(`[background] the browser is busy, so it does less (${this.easier})`);
+      this.onEasier?.();
     }
     this._slow = this._seen = 0;
   }
@@ -877,11 +920,13 @@ export class SceneRenderer {
   _loop(now) {
     this._raf = requestAnimationFrame(this._loop);
     this._watch(now);
-    if (this.still) return; // the score card covers it
-    const [size, fps] = EASIER[this.easier];
+    if (this.next) this._change();
+    if (this.still || !this.id) return; // the score card covers it
+    const [much, fps] = EASIER[this.easier];
     if (this._last && (!fps || now - this._last < 1000 / (this.light ? Math.min(fps, 15) : fps) - 4)) return;
     this._last = now;
     const chip = SCENES[this.id].shader && this.chip, box = chip ? chip.canvas : this.canvas;
+    const size = chip && this.easier === this.least ? 1 : much; // the graphics chip does that size easily
     // Small pictures: soft lights don't need more, and TVs stay cool.
     const wide = (chip ? (this.light ? 320 : 512) : this.light ? 640 : 960) * size;
     const scale = Math.min((this.light ? 0.3 : 0.5) * size, wide / Math.max(1, box.clientWidth, box.clientHeight));

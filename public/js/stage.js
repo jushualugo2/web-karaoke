@@ -120,7 +120,7 @@ export class Background {
 
   /** Called when a song starts: in "mix" mode, change to another scene. */
   newSong() {
-    if (this.scenes.easier) this.scenes.easier--; // maybe the browser was only busy for a while
+    this.scenes.tryMore();
     if (this.scene !== "mix" || !this.scenes.running) return;
     this.scenes.start(this._mix());
   }

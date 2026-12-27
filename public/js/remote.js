@@ -1,7 +1,8 @@
 // Phone remote: talks to the main screen through the local server.
 import { lyricPanel, FONTS } from "./lyric-panel.js";
 import { LiveView } from "./live.js";
-import { PhoneMic } from "./phone-mic.js";
+import { micInBar } from "./phone-mic.js";
+import { listen } from "./events.js";
 import { sure } from "./sure.js";
 import { YouTubeResults, linkedVideo, selectOldLink } from "./youtube.js";
 
@@ -56,24 +57,30 @@ async function loadLibrary(version) {
 }
 
 function connect() {
-  const es = new EventSource("api/events?role=remote");
-  es.addEventListener("open", () => $("#conn").classList.add("on"));
-  es.addEventListener("error", () => $("#conn").classList.remove("on"));
-  es.addEventListener("library", (e) => loadLibrary(JSON.parse(e.data).version).catch(() => {}));
-  es.addEventListener("scores", (e) => renderTop(JSON.parse(e.data) || []));
-  es.addEventListener("live", () => live.load());
-  es.addEventListener("time", (e) => {
-    const m = JSON.parse(e.data);
-    live.time(m);
-    phoneMic?.time(m);
-  });
-  es.addEventListener("state", (e) => {
-    const { history, videos } = state;
-    state = JSON.parse(e.data) || {};
-    renderState();
-    const newVideos = JSON.stringify(videos) !== JSON.stringify(state.videos);
-    if (newVideos) ytResults.refresh();
-    if ((listMode === "recent" && String(state.history) !== String(history)) || (listMode === "fav" && newVideos)) search();
+  let playing = 0; // when the screen that is shown here last told where its song is
+  listen("api/events?role=remote", {
+    open: () => $("#conn").classList.add("on"),
+    error: () => $("#conn").classList.remove("on"),
+    library: (e) => loadLibrary(JSON.parse(e.data).version).catch(() => {}),
+    scores: (e) => renderTop(JSON.parse(e.data) || []),
+    live: () => live.load(),
+    time(e) {
+      const m = JSON.parse(e.data);
+      if (String(m.id).split("-")[0] === state.screen) playing = performance.now();
+      live.time(m);
+      phoneMic?.time(m);
+    },
+    state(e) {
+      const { history, videos } = state, news = JSON.parse(e.data) || {};
+      phoneMic?.state(news);
+      // Another karaoke screen where nothing plays (just opened, or forgotten) doesn't hide the song that is on.
+      if (!news.now && state.now && news.screen !== state.screen && performance.now() - playing < 6000) return;
+      state = news;
+      renderState();
+      const newVideos = JSON.stringify(videos) !== JSON.stringify(state.videos);
+      if (newVideos) ytResults.refresh();
+      if ((listMode === "recent" && String(state.history) !== String(history)) || (listMode === "fav" && newVideos)) search();
+    },
   });
 }
 
@@ -112,7 +119,6 @@ function renderState() {
   if (state.lyrics) live.look({ base: state.lyrics.colorBase, sung: state.lyrics.colorSung, font: (FONTS[state.lyrics.font] || FONTS.party).css, upper: state.lyrics.upper });
   $("#btnPause").textContent = n && !state.paused ? "⏸" : "▶";
   $("#top").classList.toggle("playing", !!n && !state.paused);
-  phoneMic?.want(!!state.listen);
   showScore(state.lastScore);
   $("#btnInterlude").hidden = !state.interlude;
   if (state.interlude) $("#btnInterlude span").textContent = state.interlude.toLowerCase();
@@ -179,15 +185,7 @@ function sendLyric(key, value, dragging) {
 }
 
 // ------------------------------------------------------------ this device runs the app: score and settings
-const MIC_SAYS = { on: "🎤 Listening for the score", denied: "🎤 No microphone, so no score. Tap to allow it", tap: "🎤 Tap to start listening for the score" };
-const phoneMic = !isHost ? null : new PhoneMic({
-  onChange(status) {
-    $("#micBar").hidden = !status;
-    $("#micBar span").textContent = MIC_SAYS[status] || "";
-    $("#micBar").classList.toggle("ask", status === "denied" || status === "tap");
-  },
-  onLevel: (v) => ($("#micBar i").style.clipPath = `inset(0 ${Math.round(100 - v * 100)}% 0 0)`),
-});
+const phoneMic = !isHost ? null : micInBar($("#micBar"));
 
 let showScene = null, hostLists = "", toSettings = isHost && location.hash === "#settings"; // from the app's start page
 function setHost(key, value, dragging) {
@@ -222,6 +220,9 @@ function renderHost() {
   $("#hostFolder").hidden = set.bgMode !== "video" || have.videos.length < 2;
   $("#hostSounds").hidden = have.sounds.length < 2;
   $("#hostQuality").textContent = set.quality === "auto" && state.sound?.quality ? `(now: ${state.sound.quality})` : "";
+  const s = state.sound;
+  $("#hostScreen").hidden = !s?.browser;
+  if (s?.browser) $("#hostScreen").textContent = `Best for this screen (${s.browser}): ${s.light ? "lighter" : "full"} picture, ${s.way === "main-thread" ? "simple" : "separate"} sound.${s.drops ? ` Gaps in the sound: ${s.drops}.` : ""}`;
   showScene?.(set.scene);
   if (toSettings) {
     toSettings = false;
@@ -233,7 +234,6 @@ function bindHost() {
   $("#host").hidden = !isHost;
   if (!isHost) return;
   renderHost();
-  $("#micBar").addEventListener("click", () => phoneMic.retry());
   $("#host").addEventListener("click", (e) => {
     const b = e.target.closest(".seg[data-set] button");
     if (b) setHost(b.closest(".seg").dataset.set, b.dataset.v);

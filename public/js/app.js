@@ -1,5 +1,7 @@
 import { qrcode } from "../vendor/libs.js";
 import { Engine, autoQuality, cpuBench, MELODY_LEVELS } from "./engine.js";
+import { smallDevice, ownDevice, browserName, needsLightPicture } from "./device.js";
+import { listen, keepPosting } from "./events.js";
 import { Mic, Scorer, melodyNotes } from "./score.js";
 import { Background, LyricsView } from "./stage.js";
 import { SCENE_IDS } from "./scenes.js";
@@ -159,6 +161,7 @@ function bindBoot() {
 }
 
 // ================================================================ settings UI
+let lightPicture = null; // chosen when the page opens, and again when it turns out that this screen can't keep up
 function applySettings() {
   const r = document.documentElement.style;
   // height-based, but never so big that a portrait screen fits only a word per row
@@ -174,7 +177,9 @@ function applySettings() {
   const qName = settings.quality === "auto" ? autoQuality() : settings.quality;
   $("#qualityValue").textContent = settings.quality === "auto" ? `now: ${qName}` : "";
   bg.scenes.light = qName === "light"; // lighter background animation too
-  document.body.classList.toggle("lite", qName === "light"); // and no blur or decoration: they cost a slow phone the most
+  lightPicture ??= needsLightPicture();
+  bg.scenes.startAt(lightPicture && qName !== "light" ? 1 : 0);
+  document.body.classList.toggle("lite", lightPicture || qName === "light"); // and no blur or decoration: they cost a slow phone the most
   r.setProperty("--ly-side", settings.sideMargin);
   const look = `align-${settings.lineAlign} fx-${settings.textFx} box-${settings.lyricBox}`;
   $("#lyricPreview").className = `lyric-preview ${look}`;
@@ -603,9 +608,6 @@ async function download(url, size, onProgress) {
   return got === out.length ? out.buffer : out.buffer.slice(0, got);
 }
 
-/** TVs have little memory for a web page, and a 32-bit browser is one on a TV or a small box. */
-const smallScreenDevice = /VIDAA|SmartTV|\bTV\b|Tizen|Web0S|NetCast|\bAFT|CrKey/i.test(navigator.userAgent) || /armv[67]/i.test(navigator.platform);
-
 /** Only the index of the soundfont; every song then brings its instruments. False: not possible with this one. */
 async function loadSoundfontLite(entry) {
   bootSay("Loading the sound…", 0.6);
@@ -623,9 +625,9 @@ async function loadSoundfontLite(entry) {
 
 async function loadSoundfontEntryNow(entry) {
   if (!entry.url) return loadSoundfontFile(await entry.file(), entry.path);
-  if (smallScreenDevice && (await loadSoundfontLite(entry))) return;
+  if (smallDevice && (await loadSoundfontLite(entry))) return;
   await loadSoundfontWhole(entry);
-  if (engine.soundfontName !== entry.path && !smallScreenDevice) await loadSoundfontLite(entry); // not enough memory?
+  if (engine.soundfontName !== entry.path && !smallDevice) await loadSoundfontLite(entry); // not enough memory?
 }
 
 async function loadSoundfontWhole(entry) {
@@ -633,9 +635,8 @@ async function loadSoundfontWhole(entry) {
 
   // The server is this same device (the phone's own screen): read it straight from
   // storage, no Wi-Fi involved and no second copy in the browser.
-  const sameDevice = ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname);
   const mb = (entry.size / 1048576).toFixed(0);
-  if (sameDevice) {
+  if (ownDevice) {
     let buffer;
     try {
       buffer = await download(entry.url, entry.size, (got, total) => {
@@ -1318,6 +1319,12 @@ engine.onQualityDrop = (name) => {
   applySettings(); // refresh "now: …" in Settings
   publishState();
 };
+bg.scenes.onEasier = () => {
+  if (lightPicture || ownDevice) return;
+  lightPicture = true; // this screen is slower than it looked
+  applySettings();
+  publishState();
+};
 engine.onEnded = () => {
   const token = playToken;
   const next = () => token === playToken && playNext();
@@ -1330,6 +1337,23 @@ engine.onEnded = () => {
 let mic = null;
 const scorer = new Scorer();
 let phoneHint = false; // told once how to get a score
+/** During a song: is the phone still listening? If not, ask it again, and say so while there is time to do something. */
+let quietFrom = 0, askedAt = 0, warned = 0;
+function watchPhone() {
+  if (!scorer.on || !scorer.far || !engine.beating || scorer.over(engine.currentTime)) return void (quietFrom = 0);
+  const at = performance.now();
+  quietFrom ||= at;
+  const quiet = at - Math.max(quietFrom, scorer.heardAt);
+  if (quiet < 6000) return;
+  if (at - askedAt > 10000) {
+    askedAt = at;
+    publishState(); // it may have missed the question
+  }
+  if (quiet < 9000 || warned === playToken || (!scorer.far.length && phoneHint)) return;
+  warned = playToken;
+  phoneHint = true;
+  toast(scorer.far.length ? "The phone stopped listening for the score. Open the Web Karaoke app on it." : "For a score, open Remote on the device that runs the app.", false, 6000);
+}
 async function startScore(token) {
   scorer.stop();
   if (!settings.score || !engine.song || !engine.melodyChannels.length) return;
@@ -1341,16 +1365,11 @@ async function startScore(token) {
     scorer.from = live.n;
     scorer.song = now?.song;
     publishState(); // asks the phone to listen
-    if (!phoneHint) setTimeout(() => {
-      if (token !== playToken || !scorer.on || scorer.far?.length || !engine.beating) return;
-      phoneHint = true;
-      toast("For a score, open Remote on the device that runs the app.");
-    }, 9000);
     return;
   }
   mic ??= new Mic(engine.ctx);
   const wasDenied = mic.denied;
-  if (!(await mic.enable())) {
+  if (!(await mic.enable()) && mic.denied) {
     if (!wasDenied) {
       settings.score = $("#setScore").checked = false; // don't ask again at every start
       saveSettings();
@@ -1394,7 +1413,7 @@ function showScore(next) {
   const r = scorer.result();
   if (!r) {
     publishState();
-    if (scorer.far) toast(scorer.far.length ? "No score: the device that runs the app heard too little. Keep Remote open there, with the screen on." : "No score: the device that runs the app wasn't listening. Open Remote there.", false, 8000);
+    if (scorer.far) toast(scorer.far.length ? "No score: the device that runs the app heard too little. Keep the app open there, with the screen on." : "No score: the device that runs the app wasn't listening. Open Remote there.", false, 8000);
     return false;
   }
   const song = scorer.song, card = $("#scoreCard"), num = $(".sc-num", card), me = ++scoreRun;
@@ -1436,7 +1455,7 @@ function showScore(next) {
       scoreSound.land(r.score);
     }
     card.classList.add("landed"); // the stars and the words follow (app.css)
-    if (r.score >= 65 && !bg.scenes.light) later(250, () => ($(".sc-party", card).innerHTML = confetti(r.score >= 88 ? 40 : 18)));
+    if (r.score >= 65 && !bg.scenes.light) later(250, () => ($(".sc-party", card).innerHTML = confetti(lightPicture ? 12 : r.score >= 88 ? 40 : 18)));
     later(750, () => revealScore?.());
     later(r.heard ? 6500 : 5500, close);
   };
@@ -1622,8 +1641,11 @@ function skipInterlude() {
 }
 
 let lastWidth = "";
-// Frame loop: lyrics, progress, title card.
-function frame() {
+// Frame loop: lyrics, progress, title card. A slow screen does every second one, and has time for the rest.
+let framed = 0;
+function frame(at) {
+  if (lightPicture && at - framed < 25) return requestAnimationFrame(frame);
+  framed = at;
   if (now && engine.mode) {
     const t = engine.currentTime;
     lyricsView.update(t);
@@ -2061,7 +2083,7 @@ const remote = { available: false, addresses: [], port: location.port, count: 0 
 let stateTimer;
 
 // The Live view on the phones gets the words once per song, and the time every 2 seconds or when it jumps.
-const live = { screen: Math.random().toString(36).slice(2, 8), n: 0, id: "", sent: "", from: null, at: 0 };
+const live = { screen: Math.random().toString(36).slice(2, 8), n: 0, id: "", from: null, at: 0 };
 const postJson = (url, body) => fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
 function publishLive() {
   if (!remote.available) return;
@@ -2069,17 +2091,13 @@ function publishLive() {
   const s = now?.song;
   const ms = (x) => Math.round(x * 1000) / 1000;
   const words = (now?.lyrics?.lines || []).map((l) => l.syl.map((y) => [ms(y.t), ms(y.d), y.text]));
-  postJson("api/live", !s ? { id } : {
+  keepPosting("api/live", !s ? { id } : {
     id, title: s.title, artist: s.artist, singer: s.singer || "",
     midi: s.kind === "midi", yt: s.kind === "youtube" ? s.video : undefined, ready: !!now.lyrics, lines: words,
-  }).then((r) => {
-    if (!r.ok || id !== live.id) return;
-    live.sent = id;
-    publishTime(true);
-  }).catch(() => {});
+  }).then((ok) => ok && id === live.id && publishTime(true));
 }
 function publishTime(asked) {
-  if (!remote.count || !now || !engine.mode || live.sent !== live.id) return;
+  if ((!remote.count && !scorer.far) || !remote.available || !now || !engine.mode) return;
   const at = performance.now(), t = engine.currentTime, rate = engine.tempo;
   const on = !engine.paused && engine.ctx?.state !== "suspended";
   // The phones count on by themselves from the last jump: tell them when the song is no longer where they think.
@@ -2100,40 +2118,40 @@ function publishState() {
   stateTimer = setTimeout(() => {
     const s = now?.song;
     const lite = (x) => ({ number: x.number, title: x.title, artist: x.artist, singer: x.singer || "", yt: x.kind === "youtube" || undefined });
-    fetch("api/state", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        now: s ? lite(s) : null,
-        paused: engine.paused,
-        queue: queue.map(lite),
-        history: sung.map((h) => h.number),
-        key: engine.key,
-        melody: settings.melodyGuide,
-        interlude: interlude ? interlude.label : null,
-        score: settings.score,
-        listen: (scorer.on && !!scorer.far) || undefined, // the phone that runs the app should listen now
-        set: {
-          bgMode: settings.bgMode, scene: settings.scene, bgCategory: settings.bgCategory, shade: settings.shade,
-          quality: settings.quality, soundfont: settings.soundfont || engine.soundfontName, score: settings.score, ranking: settings.ranking, countdown: settings.countdown,
-          titleCard: settings.titleCard, resetKey: settings.resetKey, cleanScreen: settings.cleanScreen, nameOrder: settings.nameOrder,
-        },
-        have: { videos: lib ? [...lib.bgv.keys()] : [], photos: !!lib?.photos.length, sounds: (lib?.soundfonts || []).map((f) => [f.path, f.name]) },
-        lastScore,
-        fair: settings.fairTurns,
-        videos: videos.list.slice(0, 40).map(({ id, title, by, sec, fav }) => ({ id, title, by, sec, fav: fav || undefined })),
-        tempo: engine.tempo,
-        volume: engine.volume,
-        songCount: catalogue.length,
-        lyrics: lyricSettings(),
-        sound: {
-          quality: engine.qualityUsed,
-          speedMs: Math.round(cpuBench() * 100) / 100,
-          dropReports: !!engine.ctx?.playbackStats,
-          drops: engine.ctx?.playbackStats?.underrunEvents ?? null,
-        },
-      }),
-    }).catch(() => {});
+    keepPosting("api/state", {
+      screen: live.screen,
+      now: s ? lite(s) : null,
+      paused: engine.paused,
+      queue: queue.map(lite),
+      history: sung.map((h) => h.number),
+      key: engine.key,
+      melody: settings.melodyGuide,
+      interlude: interlude ? interlude.label : null,
+      score: settings.score,
+      listen: (scorer.on && !!scorer.far) || undefined, // the phone that runs the app should listen now
+      set: {
+        bgMode: settings.bgMode, scene: settings.scene, bgCategory: settings.bgCategory, shade: settings.shade,
+        quality: settings.quality, soundfont: settings.soundfont || engine.soundfontName, score: settings.score, ranking: settings.ranking, countdown: settings.countdown,
+        titleCard: settings.titleCard, resetKey: settings.resetKey, cleanScreen: settings.cleanScreen, nameOrder: settings.nameOrder,
+      },
+      have: { videos: lib ? [...lib.bgv.keys()] : [], photos: !!lib?.photos.length, sounds: (lib?.soundfonts || []).map((f) => [f.path, f.name]) },
+      lastScore,
+      fair: settings.fairTurns,
+      videos: videos.list.slice(0, 40).map(({ id, title, by, sec, fav }) => ({ id, title, by, sec, fav: fav || undefined })),
+      tempo: engine.tempo,
+      volume: engine.volume,
+      songCount: catalogue.length,
+      lyrics: lyricSettings(),
+      sound: {
+        quality: engine.qualityUsed,
+        speedMs: Math.round(cpuBench() * 100) / 100,
+        dropReports: engine.drops !== null,
+        drops: engine.drops,
+        way: engine.backend,
+        light: document.body.classList.contains("lite"),
+        browser: browserName(),
+      },
+    });
   }, 120);
 }
 
@@ -2141,11 +2159,7 @@ function publishLibrary() {
   if (!remote.available) return;
   publishState(); // the remote's Settings list the videos and instruments
   if (!catalogue.length) return; // still loading: the phones keep the list of another screen
-  fetch("api/library", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ digits: padWidth, songs: catalogue.map((s) => [s.number, s.title, s.artist]) }),
-  }).catch(() => {});
+  keepPosting("api/library", { digits: padWidth, songs: catalogue.map((s) => [s.number, s.title, s.artist]) });
 }
 
 function handleCommand(c) {
@@ -2242,31 +2256,33 @@ async function refreshRemoteInfo() {
 
 function connectRemote() {
   if (location.protocol === "file:") return;
-  const es = new EventSource("api/events?role=screen");
-  es.addEventListener("open", () => {
-    // Every time it connects: a server that was restarted (an app update does that) knows nothing any more.
-    remote.available = true;
-    publishLibrary();
-    publishState();
-    refreshRemoteInfo();
-    publishLive();
-  });
   setInterval(publishTime, 200);
+  setInterval(watchPhone, 2000);
   setInterval(() => remote.available && !document.hidden && refreshRemoteInfo(), 30000); // the Wi-Fi may change
-  es.addEventListener("command", (e) => handleCommand(JSON.parse(e.data)));
-  es.addEventListener("scores", (e) => takeScores(JSON.parse(e.data))); // also right after it connects
-  es.addEventListener("mic", (e) => hearPhone(JSON.parse(e.data)));
-  es.addEventListener("files", () => refreshLibrary().catch((err) => console.warn("Library refresh failed", err)));
-  es.addEventListener("remotes", (e) => {
-    remote.count = JSON.parse(e.data).count;
-    const chip = $("#hudRemote");
-    chip.hidden = !remote.count;
-    chip.textContent = `📱 ${remote.count}`;
-    if (remote.count) phoneSeen = true;
-    cleanUp();
-    if (openName === "remote") refreshRemoteInfo();
-    publishState();
-    publishTime(true);
+  listen("api/events?role=screen", {
+    open() {
+      // Every time it connects: a server that was restarted (an app update does that) knows nothing any more.
+      remote.available = true;
+      publishLibrary();
+      publishState();
+      refreshRemoteInfo();
+      publishLive();
+    },
+    command: (e) => handleCommand(JSON.parse(e.data)),
+    scores: (e) => takeScores(JSON.parse(e.data)), // also right after it connects
+    mic: (e) => hearPhone(JSON.parse(e.data)),
+    files: () => refreshLibrary().catch((err) => console.warn("Library refresh failed", err)),
+    remotes(e) {
+      remote.count = JSON.parse(e.data).count;
+      const chip = $("#hudRemote");
+      chip.hidden = !remote.count;
+      chip.textContent = `📱 ${remote.count}`;
+      if (remote.count) phoneSeen = true;
+      cleanUp();
+      if (openName === "remote") refreshRemoteInfo();
+      publishState();
+      publishTime(true);
+    },
   });
 }
 

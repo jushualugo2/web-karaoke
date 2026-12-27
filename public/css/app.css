@@ -682,11 +682,11 @@ body:not(.dock-hidden) #scoreCard { padding-bottom: var(--dock-top, 0px); }
   body.panel-open:not(.singing) #idle { display: none; }
 }
 
-/* Slow phones ("Light"): blur and constant motion cost the most, so they go */
+/* Slow screens: blur and constant motion cost the most, so they go */
 body.lite #dock, body.lite .panel, body.lite #interlude button, body.lite #dockHandle { -webkit-backdrop-filter: none; backdrop-filter: none; }
 body.lite #dock, body.lite #dockHandle { background: rgba(10,14,30,.94); }
 body.lite .notes, body.lite #idlePick::after { display: none; }
-body.lite .mic, body.lite .logo b { animation: none; }
+body.lite .mic, body.lite .logo b, body.lite #bgPhoto img.on { animation: none; }
 @media (prefers-reduced-motion: reduce) {
   .notes, #idlePick::after, .sc-party { display: none; }
   *, *::before, *::after { animation-duration: .01s !important; animation-iteration-count: 1 !important; transition-duration: .01s !important; }

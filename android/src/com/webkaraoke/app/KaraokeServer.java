@@ -72,12 +72,19 @@ public class KaraokeServer {
 
     /** A connected server-sent-events client. */
     private static final class Client {
-        final Socket socket;
-        final OutputStream out;
+        private static final int MOST_WAITING = 2 * 1024 * 1024; // bytes
 
-        Client(Socket socket, OutputStream out) {
+        final Socket socket;
+        final boolean onlyMic; // the start page of this app, which only listens for the score: not a remote
+        private final OutputStream out;
+        private final java.util.ArrayDeque<byte[]> waiting = new java.util.ArrayDeque<>();
+        private int size;
+        private boolean gone;
+
+        Client(Socket socket, OutputStream out, boolean onlyMic) {
             this.socket = socket;
             this.out = out;
+            this.onlyMic = onlyMic;
         }
 
         private int scoresSeen;
@@ -89,14 +96,40 @@ public class KaraokeServer {
             return send("event: scores\ndata: " + list + "\n\n");
         }
 
+        /** Never waits: a phone that left the Wi-Fi must not hold up the news for all the others. */
         synchronized boolean send(String s) {
+            byte[] b = s.getBytes(UTF8);
+            if (gone || (size > 0 && size + b.length > MOST_WAITING)) return false;
+            waiting.add(b);
+            size += b.length;
+            notifyAll();
+            return true;
+        }
+
+        /** Writes what is waiting, in a thread of its own, until the browser is gone. */
+        void write() {
             try {
-                out.write(s.getBytes(UTF8));
-                out.flush();
-                return true;
-            } catch (IOException e) {
-                return false;
+                while (true) {
+                    byte[] b;
+                    synchronized (this) {
+                        while (waiting.isEmpty() && !gone) wait();
+                        if (gone) return;
+                        b = waiting.poll();
+                        size -= b.length;
+                    }
+                    out.write(b);
+                    out.flush();
+                }
+            } catch (IOException | InterruptedException ignored) {
+            } finally {
+                close();
             }
+        }
+
+        synchronized void close() {
+            gone = true;
+            notifyAll();
+            closeQuietly(socket);
         }
     }
 
@@ -146,7 +179,9 @@ public class KaraokeServer {
     }
 
     public int remoteCount() {
-        return remotes.size();
+        int n = 0;
+        for (Client c : remotes) if (!c.onlyMic) n++;
+        return n;
     }
 
     public void setExtraDir(File dir) {
@@ -212,7 +247,7 @@ public class KaraokeServer {
                 ping(screens);
                 ping(remotes);
             }
-        }, 20, 20, TimeUnit.SECONDS);
+        }, 10, 10, TimeUnit.SECONDS); // the pages notice when it stays away
         pinger.scheduleWithFixedDelay(new Runnable() {
             @Override
             public void run() {
@@ -237,8 +272,8 @@ public class KaraokeServer {
             if (serverSocket != null) serverSocket.close();
         } catch (IOException ignored) {
         }
-        for (Client c : screens) closeQuietly(c.socket);
-        for (Client c : remotes) closeQuietly(c.socket);
+        for (Client c : screens) c.close();
+        for (Client c : remotes) c.close();
         screens.clear();
         remotes.clear();
         if (pool != null) pool.shutdownNow();
@@ -328,7 +363,7 @@ public class KaraokeServer {
         }
 
         if (path.equals("/api/events") && method.equals("GET")) {
-            events(s, out, query.contains("role=screen"));
+            events(s, out, query.contains("role=screen"), query.contains("role=mic"));
             return;
         }
         if (path.equals("/api/command") && method.equals("POST")) {
@@ -421,7 +456,7 @@ public class KaraokeServer {
                     for (Client c : set) {
                         if (c.sendScores(version, list)) continue;
                         set.remove(c);
-                        closeQuietly(c.socket);
+                        c.close();
                     }
                 }
                 sendJson(out, 200, "{\"ok\":true}");
@@ -475,7 +510,7 @@ public class KaraokeServer {
             try {
                 o.put("port", port);
                 o.put("addresses", new JSONArray(lanAddresses()));
-                o.put("remotes", remotes.size());
+                o.put("remotes", remoteCount());
                 o.put("songFolder", songDir != null && songDir.isDirectory());
             } catch (Exception ignored) {
             }
@@ -821,12 +856,18 @@ public class KaraokeServer {
         return s.length() > max ? s.substring(0, max) : s;
     }
 
-    private void events(Socket s, OutputStream out, boolean screen) throws IOException {
+    private void events(Socket s, OutputStream out, boolean screen, boolean onlyMic) throws IOException {
         s.setSoTimeout(0);
         String head = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nCache-Control: no-store\r\nConnection: keep-alive\r\n\r\n: connected\n\n";
         out.write(head.getBytes(LATIN1));
         out.flush();
-        Client c = new Client(s, out);
+        final Client c = new Client(s, out, onlyMic);
+        pool.execute(new Runnable() {
+            @Override
+            public void run() {
+                c.write();
+            }
+        });
         List<Client> set = screen ? screens : remotes;
         set.add(c);
         int version;
@@ -840,7 +881,7 @@ public class KaraokeServer {
             c.send("event: state\ndata: " + state + "\n\n");
             c.send("event: library\ndata: {\"version\":" + libraryVersion + "}\n\n");
         }
-        broadcast(screens, "remotes", "{\"count\":" + remotes.size() + "}");
+        broadcast(screens, "remotes", "{\"count\":" + remoteCount() + "}");
         try {
             InputStream in = s.getInputStream();
             //noinspection StatementWithEmptyBody
@@ -848,7 +889,8 @@ public class KaraokeServer {
         } catch (IOException ignored) {
         } finally {
             set.remove(c);
-            broadcast(screens, "remotes", "{\"count\":" + remotes.size() + "}");
+            c.close();
+            broadcast(screens, "remotes", "{\"count\":" + remoteCount() + "}");
         }
     }
 
@@ -857,16 +899,16 @@ public class KaraokeServer {
         for (Client c : set) {
             if (!c.send(payload)) {
                 set.remove(c);
-                closeQuietly(c.socket);
+                c.close();
             }
         }
     }
 
     private void ping(List<Client> set) {
         for (Client c : set) {
-            if (!c.send(": ping\n\n")) {
+            if (!c.send("event: ping\ndata: 1\n\n")) {
                 set.remove(c);
-                closeQuietly(c.socket);
+                c.close();
             }
         }
     }

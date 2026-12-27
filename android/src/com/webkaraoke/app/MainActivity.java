@@ -441,6 +441,7 @@ public class MainActivity extends Activity {
                 o.put("extraFolder", extra != null ? extra.getAbsolutePath() : "");
                 o.put("extraFound", extra != null && extra.isDirectory());
                 o.put("storage", hasStorageAccess());
+                o.put("mic", checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED);
                 o.put("sdk", Build.VERSION.SDK_INT);
                 o.put("tv", getPackageManager().hasSystemFeature(PackageManager.FEATURE_LEANBACK));
                 o.put("version", getPackageManager().getPackageInfo(getPackageName(), 0).versionName);
